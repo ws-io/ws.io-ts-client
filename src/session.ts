@@ -43,6 +43,7 @@ export class WsIoClientSession<
     #initTimeoutTimeout?: NodeJS.Timeout;
     #pingIntervalTimer?: NodeJS.Timeout;
     #readyTimeoutTimeout?: NodeJS.Timeout;
+    #reachedReady = false;
     #resolveClose?: (event?: CloseEvent) => void;
 
     // Internal properties
@@ -217,6 +218,7 @@ export class WsIoClientSession<
         switch (status) {
             case SessionStatus.AwaitingReady:
                 this.#status.tryTransition(status, SessionStatus.Ready);
+                this.#reachedReady = true;
                 break;
             default: throw new Error(`Received ready packet in invalid status: ${status}`);
         }
@@ -259,6 +261,10 @@ export class WsIoClientSession<
     }
 
     // Internal getters
+    get _reachedReady() {
+        return this.#reachedReady;
+    }
+
     get _isCreated() {
         return this.#status.is(SessionStatus.Created);
     }

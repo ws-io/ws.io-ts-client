@@ -11,5 +11,5 @@ export type ResolvedWsIoClientConfig<
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > = SetOptional<
     Required<WsIoClientConfig<ToServerEvents, ToClientEvents>>,
-    'initHandler' | 'onSessionCloseHandler' | 'onSessionReadyHandler'
+    'initHandler' | 'maxReconnectDelay' | 'onSessionCloseHandler' | 'onSessionReadyHandler'
 >;

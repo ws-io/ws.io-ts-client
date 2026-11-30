@@ -168,6 +168,8 @@ export class WsIoClientRuntime<
             this.#session = undefined;
             await session._cleanup();
         }
+
+        return session._reachedReady;
     }
 
     // Internal getters
@@ -192,12 +194,22 @@ export class WsIoClientRuntime<
 
             // Create connection loop promise
             this.#connectionLoopPromise = (async () => {
+                // Owned by this connect() so a later connect() starts without backoff
+                let failures = 0;
                 while (true) {
                     if (!this.#status.is(RuntimeStatus.Running)) break;
-                    await this.#runConnection();
+                    try {
+                        failures = await this.#runConnection() ? 0 : failures + 1;
+                    } catch {
+                        failures++;
+                    }
+
                     if (this.#status.is(RuntimeStatus.Running)) {
                         this.#wakeReconnectWaitAbortController = new AbortController();
-                        await delay(this._config.reconnectDelay, this.#wakeReconnectWaitAbortController.signal);
+                        await delay(
+                            getReconnectDelay(this._config.reconnectDelay, this._config.maxReconnectDelay, failures),
+                            this.#wakeReconnectWaitAbortController.signal,
+                        );
                     }
                 }
             })();
@@ -323,6 +335,12 @@ export class WsIoClientRuntime<
 }
 
 // Functions
+function getReconnectDelay(base: number, max: number | undefined, failures: number) {
+    if (max === undefined || max <= base) return base;
+    const upper = Math.min(base * 2 ** Math.max(failures - 1, 0), max);
+    return base + Math.random() * (upper - base);
+}
+
 function resolvePath(path: string) {
     const segments = path.split('/').filter(Boolean);
     if (segments.some((segment) => segment === '.' || segment === '..' || /[^\w.-]/.test(segment))) {
