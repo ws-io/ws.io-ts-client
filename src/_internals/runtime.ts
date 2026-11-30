@@ -276,7 +276,7 @@ function resolvePath(path: string) {
 // Mirrors the browser WebSocket constructor: relative URLs resolve against the page and http(s) maps to ws(s).
 // Always copies, so a caller-owned URL is not rewritten.
 function resolveWebSocketUrl(url: string | URL) {
-    const resolved = new URL(url, globalThis.location?.href);
+    const resolved = new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href);
     switch (resolved.protocol) {
         case 'http:':
             resolved.protocol = 'ws:';

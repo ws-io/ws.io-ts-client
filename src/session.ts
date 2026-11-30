@@ -175,7 +175,10 @@ export class WsIoClientSession<
         const responseData = await waitWithTimeout(
             this.#runtime._config.initHandlerTimeout,
             this.#runtime._config.initHandler?.(this, decodedPacketData),
+            this.#eventDispatchAbortController.signal,
         );
+
+        if (this.#eventDispatchAbortController.signal.aborted) return;
 
         const encodedResponseData = responseData !== undefined
             ? this.#runtime._config.packetCodec.encodeData(responseData)
@@ -285,7 +288,8 @@ export class WsIoClientSession<
 }
 
 function toWsIoWebSocketData(data: WsIoEncodedPacketData): WsIoWebSocketData {
-    if (data instanceof ArrayBuffer) return data;
+    // isView holds across realms, unlike instanceof ArrayBuffer
+    if (!ArrayBuffer.isView(data)) return data;
     if (data.buffer instanceof ArrayBuffer) {
         return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
     }
