@@ -57,8 +57,8 @@ describe('wsIoClientRuntime', () => {
             'wss://page.test:8443/ws.io?namespace=%2Fapp',
         ],
         [
-            'app',
-            'wss://page.test:8443/ws.io?namespace=%2Fdir%2Fapp',
+            'app?token=a%23b',
+            'wss://page.test:8443/ws.io?token=a%23b&namespace=%2Fdir%2Fapp',
         ],
     ] as const)('should resolve %s like the browser WebSocket constructor', async ([input, expected], { expect }) => {
         vi.stubGlobal('location', new URL('https://page.test:8443/dir/page?query=1'));

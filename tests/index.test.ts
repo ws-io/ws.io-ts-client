@@ -10,6 +10,13 @@ describe.concurrent('wsIoClient public guards', () => {
         expect(() => new WsIoClient('ftp://example.test')).toThrow('Invalid URL scheme: ftp');
     });
 
+    it.for([
+        'https://example.test/app#panel',
+        new URL('ws://example.test/app#'),
+    ])('should reject a WebSocket URL with a fragment at construction: %s', (url, { expect }) => {
+        expect(() => new WsIoClient(url)).toThrow('WebSocket URL cannot contain a fragment');
+    });
+
     it('should reject relative URLs when there is no page location to resolve against', ({ expect }) => {
         expect(() => new WsIoClient('/app')).toThrow(TypeError);
     });

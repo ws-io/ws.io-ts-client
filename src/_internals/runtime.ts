@@ -290,6 +290,8 @@ function resolveWebSocketUrl(url: string | URL) {
         default: throw new TypeError(`Invalid URL scheme: ${resolved.protocol.slice(0, -1)}`);
     }
 
+    // URL.hash is empty for both a missing fragment and a trailing '#'.
+    if (resolved.href.includes('#')) throw new TypeError('WebSocket URL cannot contain a fragment');
     return resolved;
 }
 
