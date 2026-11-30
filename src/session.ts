@@ -1,5 +1,4 @@
 import { AsyncQueue } from './_internals/async-queue';
-import { AtomicStatus } from './_internals/atomic-status';
 import { assertEncodedPacketData } from './_internals/packet-data';
 import type { WsIoClientRuntime } from './_internals/runtime';
 import {
@@ -40,13 +39,13 @@ export class WsIoClientSession<
     readonly #eventDispatchPromise: Promise<void>;
     readonly #eventQueue = new AsyncQueue<WsIoPacket>();
     readonly #runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>;
-    readonly #status = new AtomicStatus(SessionStatus.Created);
     readonly #ws: WebSocket;
     #initPacketTimer?: ReturnType<typeof setTimeout>;
     #pingIntervalTimer?: ReturnType<typeof setTimeout>;
     #readyPacketTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
     #resolveClose?: (event?: CloseEvent) => void;
+    #status = SessionStatus.Created;
 
     readonly _waitForClose: Promise<CloseEvent | undefined>;
 
@@ -65,15 +64,15 @@ export class WsIoClientSession<
         };
 
         ws.onopen = () => {
-            if (!this.#status.is(SessionStatus.Created)) {
+            if (this.#status !== SessionStatus.Created) {
                 this.#closeWebSocket();
                 return;
             }
 
-            this.#status.store(SessionStatus.AwaitingInit);
+            this.#status = SessionStatus.AwaitingInit;
             this.#initPacketTimer = setTimeout(
                 () => {
-                    if (this.#status.is(SessionStatus.AwaitingInit)) this._close();
+                    if (this.#status === SessionStatus.AwaitingInit) this._close();
                 },
                 this.#runtime._config.initPacketTimeout,
             );
@@ -131,7 +130,7 @@ export class WsIoClientSession<
     }
 
     #finishClose(event?: CloseEvent) {
-        if (!this.#status.is(SessionStatus.Closed)) this.#status.store(SessionStatus.Closing);
+        if (this.#status !== SessionStatus.Closed) this.#status = SessionStatus.Closing;
         this.#stopEventDispatch();
 
         this.#ws.onclose = null;
@@ -168,13 +167,7 @@ export class WsIoClientSession<
     }
 
     async #handleInitPacket(packetData?: WsIoPacketData) {
-        const status = this.#status.get();
-        switch (status) {
-            case SessionStatus.AwaitingInit:
-                this.#status.tryTransition(status, SessionStatus.Initiating);
-                break;
-            default: throw new Error(`Received init packet in invalid status: ${status}`);
-        }
+        this.#transition(SessionStatus.AwaitingInit, SessionStatus.Initiating);
 
         if (this.#initPacketTimer) clearTimeout(this.#initPacketTimer);
 
@@ -191,11 +184,11 @@ export class WsIoClientSession<
             ? this.#runtime._config.packetCodec.encodeData(responseData)
             : undefined;
 
-        this.#status.tryTransition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
+        this.#transition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
 
         this.#readyPacketTimer = setTimeout(
             () => {
-                if (this.#status.is(SessionStatus.AwaitingReady)) this._close();
+                if (this.#status === SessionStatus.AwaitingReady) this._close();
             },
             this.#runtime._config.readyPacketTimeout,
         );
@@ -204,14 +197,8 @@ export class WsIoClientSession<
     }
 
     #handleReadyPacket() {
-        const status = this.#status.get();
-        switch (status) {
-            case SessionStatus.AwaitingReady:
-                this.#status.tryTransition(status, SessionStatus.Ready);
-                this.#reachedReady = true;
-                break;
-            default: throw new Error(`Received ready packet in invalid status: ${status}`);
-        }
+        this.#transition(SessionStatus.AwaitingReady, SessionStatus.Ready);
+        this.#reachedReady = true;
 
         if (this.#readyPacketTimer) clearTimeout(this.#readyPacketTimer);
 
@@ -246,16 +233,21 @@ export class WsIoClientSession<
         this.#eventQueue.closeAndClear();
     }
 
+    #transition(from: SessionStatus, to: SessionStatus) {
+        if (this.#status !== from) throw new Error(`Invalid transition from ${SessionStatus[this.#status]} to ${SessionStatus[to]}`);
+        this.#status = to;
+    }
+
     get _reachedReady() {
         return this.#reachedReady;
     }
 
     get _isCreated() {
-        return this.#status.is(SessionStatus.Created);
+        return this.#status === SessionStatus.Created;
     }
 
     async _cleanup() {
-        this.#status.store(SessionStatus.Closing);
+        this.#status = SessionStatus.Closing;
 
         this.#stopEventDispatch();
         await this.#eventDispatchPromise;
@@ -272,27 +264,22 @@ export class WsIoClientSession<
         } catch {
             // Ignore cleanup hook failures so runtime shutdown/reconnect can make progress.
         } finally {
-            this.#status.store(SessionStatus.Closed);
+            this.#status = SessionStatus.Closed;
         }
 
         this.#runtime._invokeSessionCloseHandlers();
     }
 
     _close() {
-        switch (this.#status.get()) {
-            case SessionStatus.Closed:
-            case SessionStatus.Closing:
-                return;
-            default: this.#status.store(SessionStatus.Closing);
-        }
-
+        if (this.#status === SessionStatus.Closed || this.#status === SessionStatus.Closing) return;
+        this.#status = SessionStatus.Closing;
         this.#stopEventDispatch();
 
         this.#closeWebSocket();
     }
 
     _emitEventData(data: WsIoEncodedPacketData) {
-        this.#status.ensure(SessionStatus.Ready, (status) => `Cannot emit event data in invalid status: ${status}`);
+        if (!this.isReady) throw new Error(`Cannot emit event data in invalid status: ${SessionStatus[this.#status]}`);
         // send() silently drops data once closing starts; throwing keeps the packet for the next session
         if (this.#ws.readyState !== webSocketOpenState) throw new Error('WebSocket is not open');
         this.#ws.send(toWsIoWebSocketData(data));
@@ -304,7 +291,7 @@ export class WsIoClientSession<
     }
 
     get isReady() {
-        return this.#status.is(SessionStatus.Ready);
+        return this.#status === SessionStatus.Ready;
     }
 }
 

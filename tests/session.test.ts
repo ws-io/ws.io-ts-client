@@ -120,6 +120,25 @@ describe('wsIoClientSession', () => {
         expect(runtime._invokeSessionCloseHandlers).toHaveBeenCalledOnce();
     });
 
+    it('should skip the init response if the socket closes while the init handler is pending', async ({ expect }) => {
+        const { session, ws } = createSession({ initHandler: async () => 'client-init' });
+
+        try {
+            ws.emitOpen();
+            const handling = ws.onmessage!(new MessageEvent(
+                'message',
+                { data: wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()) },
+            ));
+
+            ws.emitClose();
+            await handling;
+
+            expect(ws.send).not.toHaveBeenCalled();
+        } finally {
+            await session._cleanup();
+        }
+    });
+
     it('should close the transport when packet handling fails', async ({ expect }) => {
         const { session, ws } = createSession();
 
