@@ -22,6 +22,18 @@ pnpm add ws.io-client
 | --- | --- |
 | `cbor-x` | CBOR codec from `ws.io-client/core/packet/codecs/cbor` (MessagePack is the default) |
 
+## Stopping automatic reconnection
+
+Session cleanup waits for the configured `onSessionCloseHandler`. Awaiting or returning `session.client.disconnect()` inside that hook makes shutdown wait until `onSessionCloseHandlerTimeout` expires.
+
+To stop reconnecting when a session closes, use a `client.onSessionClose` listener. It runs after the cleanup hook completes or times out, and shutdown can finish while the listener awaits `disconnect()`.
+
+```ts
+client.onSessionClose(async (client) => {
+    if (shouldStopReconnecting()) await client.disconnect();
+});
+```
+
 ## License
 
 [MIT License](./LICENSE)
