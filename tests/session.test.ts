@@ -393,5 +393,6 @@ describe('wsIoClientSession', () => {
         expect(session._isCreated).toBe(false);
         expect(session.isReady).toBe(false);
         expect(ws.close).toHaveBeenCalledOnce();
+        ws.emitClose();
     });
 });

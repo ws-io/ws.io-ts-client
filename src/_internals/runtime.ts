@@ -19,10 +19,6 @@ import type { WsIoClientConfig } from '../types/config';
 
 import { AsyncQueue } from './async-queue';
 import type { ResolvedWsIoClientConfig } from './config';
-import {
-    raceAbort,
-    waitWithTimeout,
-} from './timing';
 
 // Handlers are stored untyped; callers narrow arguments through the client's events map
 export type EventHandler = (...args: never[]) => unknown;
@@ -99,15 +95,6 @@ export class WsIoClientRuntime<
         return () => void handlers.delete(handlerId);
     }
 
-    async #closeSessionAndWait(session: WsIoClientSession<ToServerEvents, ToClientEvents>) {
-        session._close();
-        try {
-            await waitWithTimeout(this._config.disconnectTimeout, session._waitForClose);
-        } catch {
-            // Continue cleanup if the WebSocket close event does not arrive in time.
-        }
-    }
-
     #invokeSessionHandler(handler: SessionHandler<ToServerEvents, ToClientEvents>, kind: 'close' | 'ready') {
         (async () => await handler(this._client))().catch(
             (error: unknown) => console.error(`ws.io client session ${kind} listener failed`, error),
@@ -132,32 +119,9 @@ export class WsIoClientRuntime<
         const session = new WsIoClientSession(this, ws);
         this.#session = session;
 
-        const cancelSignal = this.#cancelController!.signal;
-        const connectTimeoutAbortController = new AbortController();
-        try {
-            const connection = Promise.race([
-                (async () => {
-                    await delay(this._config.connectTimeout, connectTimeoutAbortController.signal);
-                    if (connectTimeoutAbortController.signal.aborted) return;
-
-                    if (session._isCreated) {
-                        await this.#closeSessionAndWait(session);
-                        return;
-                    }
-
-                    await session._waitForClose;
-                })(),
-                session._waitForClose,
-            ]);
-
-            await raceAbort(connection, cancelSignal);
-            if (cancelSignal.aborted) await this.#closeSessionAndWait(session);
-        } finally {
-            connectTimeoutAbortController.abort();
-            this.#session = undefined;
-            await session._cleanup();
-        }
-
+        await session._waitForClose;
+        this.#session = undefined;
+        await session._cleanup();
         return session._reachedReady;
     }
 
@@ -225,6 +189,7 @@ export class WsIoClientRuntime<
             if (!this.#running) return;
             this.#running = false;
             this.#cancelController?.abort();
+            this.#session?._close();
 
             this.#sendEventDataQueue.closeAndClear();
             this._wakeSendEventDataPromise?.();

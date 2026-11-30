@@ -40,9 +40,8 @@ export class WsIoClientSession<
     readonly #eventQueue = new AsyncQueue<WsIoPacket>();
     readonly #runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>;
     readonly #ws: WebSocket;
-    #initPacketTimer?: ReturnType<typeof setTimeout>;
+    #phaseTimer?: ReturnType<typeof setTimeout>;
     #pingIntervalTimer?: ReturnType<typeof setTimeout>;
-    #readyPacketTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
     #resolveClose?: (event?: CloseEvent) => void;
     #status = SessionStatus.Created;
@@ -64,18 +63,13 @@ export class WsIoClientSession<
         };
 
         ws.onopen = () => {
-            if (this.#status !== SessionStatus.Created) {
+            if (!this._isCreated) {
                 this.#closeWebSocket();
                 return;
             }
 
             this.#status = SessionStatus.AwaitingInit;
-            this.#initPacketTimer = setTimeout(
-                () => {
-                    if (this.#status === SessionStatus.AwaitingInit) this._close();
-                },
-                this.#runtime._config.initPacketTimeout,
-            );
+            this.#startHandshakeTimeout(this.#runtime._config.initPacketTimeout);
 
             // The server treats any 1-byte binary frame as a heartbeat
             this.#pingIntervalTimer = setInterval(
@@ -89,6 +83,8 @@ export class WsIoClientSession<
                 this.#runtime._config.pingInterval,
             );
         };
+
+        this.#startHandshakeTimeout(this.#runtime._config.connectTimeout);
     }
 
     #closeWebSocket() {
@@ -130,14 +126,15 @@ export class WsIoClientSession<
     }
 
     #finishClose(event?: CloseEvent) {
-        if (this.#status !== SessionStatus.Closed) this.#status = SessionStatus.Closing;
-        this.#stopEventDispatch();
+        if (!this.#resolveClose) return;
+        this.#status = SessionStatus.Closing;
+        this.#stopActivity();
 
         this.#ws.onclose = null;
         this.#ws.onmessage = null;
         this.#ws.onopen = null;
 
-        this.#resolveClose?.(event);
+        this.#resolveClose(event);
         this.#resolveClose = undefined;
     }
 
@@ -169,7 +166,7 @@ export class WsIoClientSession<
     async #handleInitPacket(packetData?: WsIoPacketData) {
         this.#transition(SessionStatus.AwaitingInit, SessionStatus.Initiating);
 
-        if (this.#initPacketTimer) clearTimeout(this.#initPacketTimer);
+        clearTimeout(this.#phaseTimer);
 
         const decodedPacketData = packetData
             ? this.#runtime._config.packetCodec.decodeData(packetData)
@@ -186,13 +183,7 @@ export class WsIoClientSession<
 
         this.#transition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
 
-        this.#readyPacketTimer = setTimeout(
-            () => {
-                if (this.#status === SessionStatus.AwaitingReady) this._close();
-            },
-            this.#runtime._config.readyPacketTimeout,
-        );
-
+        this.#startHandshakeTimeout(this.#runtime._config.readyPacketTimeout);
         this.#sendPacket(WsIoPacket.newInit(encodedResponseData));
     }
 
@@ -200,7 +191,7 @@ export class WsIoClientSession<
         this.#transition(SessionStatus.AwaitingReady, SessionStatus.Ready);
         this.#reachedReady = true;
 
-        if (this.#readyPacketTimer) clearTimeout(this.#readyPacketTimer);
+        clearTimeout(this.#phaseTimer);
 
         this.#runtime._wakeSendEventDataPromise?.();
 
@@ -228,7 +219,14 @@ export class WsIoClientSession<
         this.#ws.send(toWsIoWebSocketData(this.#runtime._config.packetCodec.encode(packet)));
     }
 
-    #stopEventDispatch() {
+    #startHandshakeTimeout(timeout: number) {
+        clearTimeout(this.#phaseTimer);
+        this.#phaseTimer = setTimeout(() => this._close(), timeout);
+    }
+
+    #stopActivity() {
+        clearTimeout(this.#phaseTimer);
+        clearInterval(this.#pingIntervalTimer);
         this.#eventDispatchAbortController.abort();
         this.#eventQueue.closeAndClear();
     }
@@ -247,14 +245,8 @@ export class WsIoClientSession<
     }
 
     async _cleanup() {
-        this.#status = SessionStatus.Closing;
-
-        this.#stopEventDispatch();
+        this.#finishClose();
         await this.#eventDispatchPromise;
-
-        if (this.#initPacketTimer) clearTimeout(this.#initPacketTimer);
-        if (this.#pingIntervalTimer) clearInterval(this.#pingIntervalTimer);
-        if (this.#readyPacketTimer) clearTimeout(this.#readyPacketTimer);
 
         try {
             await waitWithTimeout(
@@ -273,8 +265,10 @@ export class WsIoClientSession<
     _close() {
         if (this.#status === SessionStatus.Closed || this.#status === SessionStatus.Closing) return;
         this.#status = SessionStatus.Closing;
-        this.#stopEventDispatch();
+        this.#stopActivity();
 
+        // The peer can keep TCP open without completing the WebSocket close handshake.
+        this.#phaseTimer = setTimeout(() => this.#finishClose(), this.#runtime._config.disconnectTimeout);
         this.#closeWebSocket();
     }
 

@@ -404,6 +404,50 @@ describe('wsIoClientRuntime', () => {
         }
     });
 
+    it.for([
+        'open',
+        'init',
+        'ready',
+    ])('should reconnect when %s times out and the peer never closes', async (phase, { expect }) => {
+        vi.useFakeTimers();
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const client = new WsIoClient(
+            'ws://example.test',
+            {
+                connectTimeout: 15,
+                disconnectTimeout: 20,
+                initPacketTimeout: 15,
+                readyPacketTimeout: 15,
+                reconnectDelay: 5,
+            },
+        );
+
+        const onClose = vi.fn(() => {});
+        client.onSessionClose(onClose);
+        await client.connect();
+        const ws = FakeWebSocket.instances[0]!;
+        ws.autoClose = false;
+        try {
+            if (phase !== 'open') ws.emitOpen();
+            if (phase === 'ready') ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await vi.advanceTimersByTimeAsync(15);
+            expect(ws.close).toHaveBeenCalledOnce();
+
+            await vi.advanceTimersByTimeAsync(19);
+            expect(onClose).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(onClose).toHaveBeenCalledOnce();
+            await vi.advanceTimersByTimeAsync(5);
+            expect(FakeWebSocket.instances).toHaveLength(2);
+
+            ws.emitClose();
+            expect(onClose).toHaveBeenCalledOnce();
+        } finally {
+            ws.emitClose();
+            await client.disconnect();
+        }
+    });
+
     it('should finish disconnect when called in the same tick as an emit before the session is ready', async ({ expect }) => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         const runtime = new WsIoClientRuntime({} as never, 'ws://example.test/app');
