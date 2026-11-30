@@ -1,5 +1,6 @@
 import { AsyncQueue } from './_internals/async-queue';
 import { AtomicStatus } from './_internals/atomic-status';
+import { assertEncodedPacketData } from './_internals/packet-data';
 import type { WsIoClientRuntime } from './_internals/runtime';
 import { waitWithTimeout } from './_internals/timing';
 import {
@@ -28,8 +29,8 @@ enum SessionStatus {
 
 // Classes
 export class WsIoClientSession<
-    ToServerEvents extends EventsMap = DefaultEventsMap,
-    ToClientEvents extends EventsMap = DefaultEventsMap,
+    ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
+    ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
     // Private properties
     readonly #eventDispatchAbortController = new AbortController();
@@ -61,7 +62,10 @@ export class WsIoClientSession<
             ws.onclose = (event) => this.#finishClose(event);
         });
 
-        ws.onmessage = async (event) => await this.#handleIncomingPacket(event.data).catch(() => this._close());
+        ws.onmessage = async (event: MessageEvent<unknown>) => {
+            await this.#handleIncomingPacket(event.data).catch(() => this._close());
+        };
+
         ws.onopen = () => {
             if (!this.#status.is(SessionStatus.Created)) {
                 this.#closeWebSocket();
@@ -105,13 +109,17 @@ export class WsIoClientSession<
         const handlers = this.#runtime._eventHandlers[packet.key];
         if (!handlers) return;
 
-        const data = packet.data ? this.#runtime._config.packetCodec.decodeData<any[]>(packet.data) || [] : [];
+        const data = packet.data ? this.#runtime._config.packetCodec.decodeData(packet.data) ?? [] : [];
+        if (!Array.isArray(data)) throw new TypeError('Invalid event data: expected array');
+
+        // Wire data is untrusted; the events map only describes the expected shape
+        const args = data as never[];
         const handlersPromise = Promise.all(
             [...handlers.values()].map(async (handler) => {
                 try {
                     await Promise.resolve().then(() => {
                         if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
-                        return handler(...data);
+                        return handler(...args);
                     });
                 } catch {
                     // Let other listeners and later packets continue after a listener fails.
@@ -139,7 +147,7 @@ export class WsIoClientSession<
 
     #handleDisconnectPacket() {
         this._close();
-        this.#runtime._disconnect().catch((error) => console.error('ws.io client disconnect failed', error));
+        this.#runtime._disconnect().catch((error: unknown) => console.error('ws.io client disconnect failed', error));
     }
 
     #handleEventPacket(packet: WsIoPacket) {
@@ -147,7 +155,9 @@ export class WsIoClientSession<
         this.#eventQueue.send(packet);
     }
 
-    async #handleIncomingPacket(data: WsIoEncodedPacketData) {
+    async #handleIncomingPacket(data: unknown) {
+        // Pass the original buffer through so custom codecs receive what the socket delivered
+        assertEncodedPacketData(data);
         const packet = this.#runtime._config.packetCodec.decode(data);
         switch (packet.type) {
             case WsIoPacketType.Disconnect: return this.#handleDisconnectPacket();
@@ -219,7 +229,7 @@ export class WsIoClientSession<
 
         // Invoke onSessionReadyHandler if configured
         (async () => await this.#runtime._config.onSessionReadyHandler?.(this))().catch(
-            (error) => console.error('ws.io client session ready handler failed', error),
+            (error: unknown) => console.error('ws.io client session ready handler failed', error),
         );
 
         // Invoke session ready listeners registered through the client

@@ -9,12 +9,12 @@ import type {
 } from './';
 
 export interface WsIoClientConfig<
-    ToServerEvents extends EventsMap = DefaultEventsMap,
-    ToClientEvents extends EventsMap = DefaultEventsMap,
+    ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
+    ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
     connectTimeout?: number;
     disconnectTimeout?: number;
-    initHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>, data?: any) => Promisable<any>;
+    initHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>, data?: unknown) => Promisable<unknown>;
     initHandlerTimeout?: number;
     initPacketTimeout?: number;
     // Runs once per session on cleanup and is awaited; use client.onSessionClose for more listeners

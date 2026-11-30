@@ -21,9 +21,12 @@ import {
     waitWithTimeout,
 } from './timing';
 
+// Handlers are stored untyped; callers narrow arguments through the client's events map
+export type EventHandler = (...args: never[]) => unknown;
+
 export type SessionHandler<
-    ToServerEvents extends EventsMap = DefaultEventsMap,
-    ToClientEvents extends EventsMap = DefaultEventsMap,
+    ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
+    ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > = (client: WsIoClient<ToServerEvents, ToClientEvents>) => Promisable<void>;
 
 // Enums
@@ -35,8 +38,8 @@ enum RuntimeStatus {
 
 // Classes
 export class WsIoClientRuntime<
-    ToServerEvents extends EventsMap = DefaultEventsMap,
-    ToClientEvents extends EventsMap = DefaultEventsMap,
+    ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
+    ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
     // Private properties
     readonly #connectUrl: URL;
@@ -56,7 +59,7 @@ export class WsIoClientRuntime<
     // Internal properties
     readonly _client: WsIoClient<ToServerEvents, ToClientEvents>;
     readonly _config: Readonly<ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>>;
-    readonly _eventHandlers: Record<string, Map<number, (...args: any[]) => any>> = {};
+    readonly _eventHandlers: Record<string, Map<number, EventHandler>> = {};
     _cancelled?: Promise<void>;
     _wakeSendEventDataPromise?: () => void;
 
@@ -115,7 +118,7 @@ export class WsIoClientRuntime<
 
     #invokeSessionHandler(handler: SessionHandler<ToServerEvents, ToClientEvents>, kind: 'close' | 'ready') {
         (async () => await handler(this._client))().catch(
-            (error) => console.error(`ws.io client session ${kind} listener failed`, error),
+            (error: unknown) => console.error(`ws.io client session ${kind} listener failed`, error),
         );
     }
 
@@ -124,7 +127,7 @@ export class WsIoClientRuntime<
         kind: 'close' | 'ready',
     ) {
         // Snapshot ids so listeners added during dispatch do not run for the current session
-        // eslint-disable-next-line unicorn/no-useless-spread
+        // eslint-disable-next-line unicorn/no-useless-spread -- copy keys so deletions during dispatch are honored
         for (const handlerId of [...handlers.keys()]) {
             const handler = handlers.get(handlerId);
             if (handler) this.#invokeSessionHandler(handler, kind);
@@ -271,7 +274,7 @@ export class WsIoClientRuntime<
         });
     }
 
-    _emit(event: string, params?: any[]) {
+    _emit(event: string, params?: unknown[]) {
         this.#status.ensure(RuntimeStatus.Running, (status) => `Cannot emit in invalid status: ${status}`);
         this.#sendEventDataQueue.send(
             this._config.packetCodec.encode(
@@ -288,7 +291,7 @@ export class WsIoClientRuntime<
         this.#invokeSessionHandlers(this.#sessionReadyHandlers, 'ready');
     }
 
-    _on(event: string, callback: (...args: any[]) => any) {
+    _on(event: string, callback: EventHandler) {
         if (!event) throw new Error('Event key cannot be empty');
         const handlers = this._eventHandlers[event] ||= new Map();
         const nextEventHandlerId = this.#nextEventHandlerId++;

@@ -8,7 +8,7 @@ export async function delay(ms: number, signal?: AbortSignal): Promise<void> {
         }
 
         const done = () => {
-            // eslint-disable-next-line ts/no-use-before-define
+            // eslint-disable-next-line ts/no-use-before-define -- done only runs after timeout is assigned
             clearTimeout(timeout);
             signal?.removeEventListener('abort', done);
             resolve();

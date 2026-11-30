@@ -10,8 +10,8 @@ import type { WsIoClientConfig } from './types/config';
 
 // Classes
 export class WsIoClient<
-    ToServerEvents extends EventsMap = DefaultEventsMap,
-    ToClientEvents extends EventsMap = DefaultEventsMap,
+    ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
+    ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
     readonly #runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>;
 
@@ -47,7 +47,7 @@ export class WsIoClient<
 
     on<E extends keyof ToClientEvents | (string & {})>(
         event: E,
-        callback: E extends keyof ToClientEvents ? ToClientEvents[E] : (...args: any) => Promisable<any>,
+        callback: E extends keyof ToClientEvents ? ToClientEvents[E] : (...args: unknown[]) => unknown,
     ) {
         assertEventKey(event);
         return this.#runtime._on(event, callback);
