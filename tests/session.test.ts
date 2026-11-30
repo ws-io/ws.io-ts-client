@@ -41,6 +41,7 @@ function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
         _eventHandlers: new Map(),
         _invokeSessionCloseHandlers: vi.fn(() => {}),
         _invokeSessionReadyHandlers: vi.fn(() => {}),
+        _isReconnect: false,
         _wakeSendEventDataPromise: vi.fn(() => {}),
     } as unknown as WsIoClientRuntime;
 }
@@ -110,7 +111,7 @@ describe('wsIoClientSession', () => {
 
         expect(session.isReady).toBe(true);
         expect(runtime._wakeSendEventDataPromise).toHaveBeenCalledOnce();
-        expect(onSessionReadyHandler).toHaveBeenCalledWith(session);
+        expect(onSessionReadyHandler).toHaveBeenCalledWith(session, { isReconnect: false });
         expect(runtime._invokeSessionReadyHandlers).toHaveBeenCalledOnce();
 
         session._close();

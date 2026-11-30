@@ -6,6 +6,7 @@ import type { WsIoClientSession } from '../session';
 import type {
     DefaultEventsMap,
     EventsMap,
+    WsIoSessionReadyInfo,
 } from './';
 
 export interface WsIoClientConfig<
@@ -26,7 +27,10 @@ export interface WsIoClientConfig<
     onSessionCloseHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>) => Promisable<void>;
     onSessionCloseHandlerTimeout?: number;
     // Runs once per session on ready, including after reconnects; use client.onSessionReady for more listeners
-    onSessionReadyHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>) => Promisable<void>;
+    onSessionReadyHandler?: (
+        session: WsIoClientSession<ToServerEvents, ToClientEvents>,
+        info: WsIoSessionReadyInfo,
+    ) => Promisable<void>;
     packetCodec?: WsIoPacketCodec;
     pingInterval?: number;
     readyPacketTimeout?: number;

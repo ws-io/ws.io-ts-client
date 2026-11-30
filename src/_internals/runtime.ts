@@ -52,6 +52,8 @@ export class WsIoClientRuntime<
     readonly _client: WsIoClient<ToServerEvents, ToClientEvents>;
     readonly _config: Readonly<ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>>;
     readonly _eventHandlers = new Map<string, Map<number, EventHandler>>();
+    // Whether an earlier session of the current connect() reached ready
+    _isReconnect = false;
     _wakeSendEventDataPromise?: () => void;
 
     constructor(
@@ -168,13 +170,19 @@ export class WsIoClientRuntime<
             if (this.#running) return;
             this.#cancelController = new AbortController();
             this.#running = true;
+            this._isReconnect = false;
 
             this.#connectionLoopPromise = (async () => {
                 // Owned by this connect() so a later connect() starts without backoff
                 let failures = 0;
                 while (this.#running) {
                     try {
-                        failures = await this.#runConnection() ? 0 : failures + 1;
+                        if (await this.#runConnection()) {
+                            failures = 0;
+                            this._isReconnect = true;
+                        } else {
+                            failures++;
+                        }
                     } catch {
                         failures++;
                     }

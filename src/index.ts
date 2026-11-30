@@ -5,6 +5,7 @@ import type { SessionHandler } from './_internals/runtime';
 import type {
     DefaultEventsMap,
     EventsMap,
+    WsIoSessionReadyInfo,
 } from './types';
 import type { WsIoClientConfig } from './types/config';
 
@@ -55,9 +56,12 @@ export class WsIoClient<
         return this.#runtime._onSessionClose(handler as SessionHandler<ToServerEvents, ToClientEvents>);
     }
 
-    onSessionReady(handler: (client: this) => Promisable<void>, options?: { immediate?: boolean }) {
+    onSessionReady(
+        handler: (client: this, info: WsIoSessionReadyInfo) => Promisable<void>,
+        options?: { immediate?: boolean },
+    ) {
         return this.#runtime._onSessionReady(
-            handler as SessionHandler<ToServerEvents, ToClientEvents>,
+            async () => await handler(this, { isReconnect: this.#runtime._isReconnect }),
             options?.immediate,
         );
     }

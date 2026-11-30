@@ -5,6 +5,7 @@ import {
     vi,
 } from 'vitest';
 
+import { WsIoClient } from '../../src';
 import { WsIoClientRuntime } from '../../src/_internals/runtime';
 import {
     WsIoPacket,
@@ -167,6 +168,55 @@ describe('wsIoClientRuntime', () => {
             expect(removedListener).toHaveBeenCalledOnce();
         } finally {
             await runtime._disconnect();
+        }
+    });
+
+    it('should flag ready sessions after the first of each connect() as reconnects', async ({ expect }) => {
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const onSessionReadyHandler = vi.fn((_session: unknown, _info: unknown) => {});
+        const client = new WsIoClient(
+            'ws://example.test/app',
+            {
+                onSessionReadyHandler,
+                reconnectDelay: 0,
+            },
+        );
+
+        const listener = vi.fn((_client: unknown, _info: unknown) => {});
+        client.onSessionReady(listener);
+        const handshake = async (ws: FakeWebSocket) => {
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+            await flushMicrotasks();
+        };
+
+        const readyInfos = () => listener.mock.calls.map(([, info]) => info);
+        try {
+            await client.connect();
+            await handshake(FakeWebSocket.instances[0]!);
+            FakeWebSocket.instances[0]!.close();
+            await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            await handshake(FakeWebSocket.instances[1]!);
+
+            const immediateListener = vi.fn((_client: unknown, _info: unknown) => {});
+            client.onSessionReady(immediateListener, { immediate: true });
+            expect(immediateListener).toHaveBeenCalledExactlyOnceWith(client, { isReconnect: true });
+
+            await client.disconnect();
+            await client.connect();
+            await handshake(FakeWebSocket.instances[2]!);
+
+            expect(readyInfos()).toStrictEqual([
+                { isReconnect: false },
+                { isReconnect: true },
+                { isReconnect: false },
+            ]);
+
+            expect(onSessionReadyHandler.mock.calls.map(([, info]) => info)).toStrictEqual(readyInfos());
+        } finally {
+            await client.disconnect();
         }
     });
 

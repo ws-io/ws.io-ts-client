@@ -217,7 +217,7 @@ export class WsIoClientSession<
 
         this.#runtime._wakeSendEventDataPromise?.();
 
-        (async () => await this.#runtime._config.onSessionReadyHandler?.(this))().catch(
+        (async () => await this.#runtime._config.onSessionReadyHandler?.(this, { isReconnect: this.#runtime._isReconnect }))().catch(
             (error: unknown) => console.error('ws.io client session ready handler failed', error),
         );
 
