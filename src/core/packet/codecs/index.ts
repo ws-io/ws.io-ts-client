@@ -6,7 +6,7 @@ import type {
 export type WsIoEncodedPacketData = ArrayBuffer | ArrayBufferView;
 export type WsIoPacketCodec = Readonly<{
     decode: (data: WsIoEncodedPacketData) => WsIoPacket;
-    decodeData: <T>(bytes: WsIoPacketData) => null | T;
+    decodeData: (bytes: WsIoPacketData) => unknown;
     encode: (packet: WsIoPacket) => WsIoEncodedPacketData;
-    encodeData: (data: any) => WsIoPacketData;
+    encodeData: (data: unknown) => WsIoPacketData;
 }>;

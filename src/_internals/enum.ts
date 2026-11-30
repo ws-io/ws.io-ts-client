@@ -1,16 +1,13 @@
-import {
-    objectKeys,
-    objectValues,
-} from 'ts-extras';
+import { objectEntries } from 'ts-extras';
 import type { ValueOf } from 'type-fest';
 
-export function getEnumNumberValues<T extends Record<string, any>>(enumObject: T): Array<Extract<ValueOf<T>, number>> {
-    return getEnumValues(enumObject).filter((value) => typeof value === 'number');
+export function getEnumNumberValues<T extends object>(enumObject: T): Array<Extract<ValueOf<T>, number>> {
+    return getEnumValues(enumObject).filter((value): value is Extract<ValueOf<T>, number> => typeof value === 'number');
 }
 
-export function getEnumValues<T extends Record<string, any>>(enumObject: T): Array<ValueOf<T>> {
-    const values = objectValues(enumObject);
-    const hasNumberValues = values.some((value) => typeof value === 'number');
-    if (!hasNumberValues) return values;
-    return objectKeys(enumObject).filter((key) => Number.isNaN(Number(key))).map((key) => enumObject[key]);
+export function getEnumValues<T extends object>(enumObject: T): Array<ValueOf<T>> {
+    const entries = objectEntries(enumObject) as Array<[string, ValueOf<T>]>;
+    // Numeric enums also emit reverse mappings keyed by the numeric value
+    const hasNumberValues = entries.some(([, value]) => typeof value === 'number');
+    return entries.filter(([key]) => !hasNumberValues || Number.isNaN(Number(key))).map(([, value]) => value);
 }

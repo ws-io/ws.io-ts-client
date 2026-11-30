@@ -17,7 +17,7 @@ if (!isNativeAccelerationEnabled && !isBrowser) {
 
 export const wsIoPacketCborCodec: WsIoPacketCodec = Object.freeze({
     decode: (data) => WsIoPacket.fromInner(cborDecode(packetDataToUint8Array(data))),
-    decodeData: <T>(bytes: WsIoPacketData): null | T => cborDecode(packetDataToUint8Array(bytes)),
+    decodeData: (bytes: WsIoPacketData): unknown => cborDecode(packetDataToUint8Array(bytes)),
     encode: (packet) => cborEncode(WsIoPacket.toInner(packet)),
     encodeData: (data) => cborEncode(data),
 });
