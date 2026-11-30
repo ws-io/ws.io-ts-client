@@ -42,6 +42,50 @@ describe('wsIoClientRuntime', () => {
         await runtime._disconnect();
     });
 
+    it.for([
+        [
+            'http://example.test/app',
+            'ws://example.test/ws.io?namespace=%2Fapp',
+        ],
+        [
+            'https://example.test/app',
+            'wss://example.test/ws.io?namespace=%2Fapp',
+        ],
+        [
+            '/app',
+            'wss://page.test:8443/ws.io?namespace=%2Fapp',
+        ],
+        [
+            'app',
+            'wss://page.test:8443/ws.io?namespace=%2Fdir%2Fapp',
+        ],
+    ] as const)('should resolve %s like the browser WebSocket constructor', async ([input, expected], { expect }) => {
+        vi.stubGlobal('location', new URL('https://page.test:8443/dir/page?query=1'));
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const runtime = new WsIoClientRuntime({} as never, input);
+
+        await runtime._connect();
+        try {
+            expect(FakeWebSocket.instances[0]!.url!.toString()).toBe(expected);
+        } finally {
+            await runtime._disconnect();
+        }
+    });
+
+    it('should leave a caller-provided URL object unchanged', async ({ expect }) => {
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const url = new URL('http://example.test/app?token=1');
+        const runtime = new WsIoClientRuntime({} as never, url);
+
+        await runtime._connect();
+        try {
+            expect(url.toString()).toBe('http://example.test/app?token=1');
+            expect(FakeWebSocket.instances[0]!.url!.toString()).toBe('ws://example.test/ws.io?token=1&namespace=%2Fapp');
+        } finally {
+            await runtime._disconnect();
+        }
+    });
+
     it('should flush queued emits after session ready wakes the send loop', async ({ expect }) => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         const runtime = new WsIoClientRuntime(

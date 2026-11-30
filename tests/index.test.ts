@@ -6,8 +6,12 @@ import {
 import { WsIoClient } from '../src';
 
 describe.concurrent('wsIoClient public guards', () => {
-    it('should reject non-websocket URL schemes before any connection attempt', ({ expect }) => {
-        expect(() => new WsIoClient('http://example.test')).toThrow('Invalid URL scheme: http');
+    it('should reject URL schemes other than http(s) and ws(s) before any connection attempt', ({ expect }) => {
+        expect(() => new WsIoClient('ftp://example.test')).toThrow('Invalid URL scheme: ftp');
+    });
+
+    it('should reject relative URLs when there is no page location to resolve against', ({ expect }) => {
+        expect(() => new WsIoClient('/app')).toThrow(TypeError);
     });
 
     it('should reject namespace paths outside the whitelist', ({ expect }) => {

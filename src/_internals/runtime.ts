@@ -59,11 +59,7 @@ export class WsIoClientRuntime<
         url: string | URL,
         config?: WsIoClientConfig<ToServerEvents, ToClientEvents>,
     ) {
-        if (typeof url === 'string') url = new URL(url);
-        if (url.protocol !== 'ws:' && url.protocol !== 'wss:') {
-            throw new TypeError(`Invalid URL scheme: ${url.protocol.slice(0, -1)}`);
-        }
-
+        url = resolveWebSocketUrl(url);
         this._config = defu(
             config,
             {
@@ -296,6 +292,26 @@ function resolvePath(path: string) {
     }
 
     return `/${segments.join('/')}`;
+}
+
+// Mirrors the browser WebSocket constructor: relative URLs resolve against the page and http(s) maps to ws(s).
+// Always copies, so a caller-owned URL is not rewritten.
+function resolveWebSocketUrl(url: string | URL) {
+    const resolved = new URL(url, globalThis.location?.href);
+    switch (resolved.protocol) {
+        case 'http:':
+            resolved.protocol = 'ws:';
+            break;
+        case 'https:':
+            resolved.protocol = 'wss:';
+            break;
+        case 'ws:':
+        case 'wss:':
+            break;
+        default: throw new TypeError(`Invalid URL scheme: ${resolved.protocol.slice(0, -1)}`);
+    }
+
+    return resolved;
 }
 
 // setTimeout treats delays above this as 1ms
