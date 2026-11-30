@@ -57,7 +57,6 @@ function createSession(config: Partial<ResolvedWsIoClientConfig> = {}) {
     };
 }
 
-// Keep lifecycle tests sequential: mock clearing and the console spy are shared.
 describe('wsIoClientSession', () => {
     afterEach(() => FakeWebSocket.reset());
 
@@ -84,15 +83,11 @@ describe('wsIoClientSession', () => {
 
     it('should perform init to ready handshake and wakes buffered emit flushing', async ({ expect }) => {
         const initHandler = vi.fn(() => ['client-init']);
-        const onSessionReadyHandler = vi.fn(() => {});
         const {
             runtime,
             session,
             ws,
-        } = createSession({
-            initHandler,
-            onSessionReadyHandler,
-        });
+        } = createSession({ initHandler });
 
         ws.emitOpen();
         ws.emitMessage(
@@ -111,8 +106,7 @@ describe('wsIoClientSession', () => {
 
         expect(session.isReady).toBe(true);
         expect(runtime._wakeSendEventDataPromise).toHaveBeenCalledOnce();
-        expect(onSessionReadyHandler).toHaveBeenCalledWith(session, { isReconnect: false });
-        expect(runtime._invokeSessionReadyHandlers).toHaveBeenCalledOnce();
+        expect(runtime._invokeSessionReadyHandlers).toHaveBeenCalledExactlyOnceWith(session);
 
         session._close();
         await session._waitForClose;
@@ -344,30 +338,6 @@ describe('wsIoClientSession', () => {
         await session._cleanup();
         expect(handler).not.toHaveBeenCalled();
         expect(runtime._disconnect).toHaveBeenCalledTimes(kind === 'disconnect' ? 1 : 0);
-    });
-
-    it('should report ready handler failures without closing the session', async ({ expect }) => {
-        const error = new Error('ready hook failed');
-        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-        const { session, ws } = createSession({
-            onSessionReadyHandler: async () => {
-                throw error;
-            },
-        });
-
-        try {
-            ws.emitOpen();
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
-            await flushMicrotasks();
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
-            await flushMicrotasks();
-            await waitFor(() => errorSpy.mock.calls.length > 0);
-            expect(errorSpy).toHaveBeenCalledWith('ws.io client session ready handler failed', error);
-            expect(session.isReady).toBe(true);
-        } finally {
-            session._close();
-            await session._cleanup();
-        }
     });
 
     it('should invoke session close listeners even when the close handler fails', async ({ expect }) => {

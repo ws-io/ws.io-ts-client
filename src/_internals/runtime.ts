@@ -104,9 +104,9 @@ export class WsIoClientRuntime<
     #invokeSessionHandlers(
         handlers: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>,
         kind: 'close' | 'ready',
+        handlerIds = [...handlers.keys()],
     ) {
-        // eslint-disable-next-line unicorn/no-useless-spread -- snapshot so listeners added during dispatch are not invoked by this loop
-        for (const handlerId of [...handlers.keys()]) {
+        for (const handlerId of handlerIds) {
             const handler = handlers.get(handlerId);
             if (handler) this.#invokeSessionHandler(handler, kind);
         }
@@ -216,8 +216,14 @@ export class WsIoClientRuntime<
         this.#invokeSessionHandlers(this.#sessionCloseHandlers, 'close');
     }
 
-    _invokeSessionReadyHandlers() {
-        this.#invokeSessionHandlers(this.#sessionReadyHandlers, 'ready');
+    _invokeSessionReadyHandlers(session: WsIoClientSession<ToServerEvents, ToClientEvents>) {
+        // An immediate listener registered by the hook already runs during registration.
+        const handlerIds = [...this.#sessionReadyHandlers.keys()];
+        (async () => await this._config.onSessionReadyHandler?.(session, { isReconnect: this._isReconnect }))().catch(
+            (error: unknown) => console.error('ws.io client session ready handler failed', error),
+        );
+
+        this.#invokeSessionHandlers(this.#sessionReadyHandlers, 'ready', handlerIds);
     }
 
     _on(event: string, callback: EventHandler) {

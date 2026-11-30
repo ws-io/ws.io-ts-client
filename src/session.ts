@@ -194,12 +194,7 @@ export class WsIoClientSession<
         clearTimeout(this.#phaseTimer);
 
         this.#runtime._wakeSendEventDataPromise?.();
-
-        (async () => await this.#runtime._config.onSessionReadyHandler?.(this, { isReconnect: this.#runtime._isReconnect }))().catch(
-            (error: unknown) => console.error('ws.io client session ready handler failed', error),
-        );
-
-        this.#runtime._invokeSessionReadyHandlers();
+        this.#runtime._invokeSessionReadyHandlers(this);
     }
 
     async #runEventDispatcher() {

@@ -119,7 +119,18 @@ describe('wsIoClientRuntime', () => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
         const client = {} as never;
-        const runtime = new WsIoClientRuntime(client, 'ws://example.test/app', { reconnectDelay: 0 });
+        const hookError = new Error('ready hook failed');
+        const runtime = new WsIoClientRuntime(
+            client,
+            'ws://example.test/app',
+            {
+                onSessionReadyHandler: async () => {
+                    throw hookError;
+                },
+                reconnectDelay: 0,
+            },
+        );
+
         const handshake = async (ws: FakeWebSocket) => {
             ws.emitOpen();
             ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
@@ -149,6 +160,9 @@ describe('wsIoClientRuntime', () => {
                 () => expect(errorSpy).toHaveBeenCalledWith('ws.io client session ready listener failed', error),
             );
 
+            expect(errorSpy).toHaveBeenCalledWith('ws.io client session ready handler failed', hookError);
+            expect(runtime._isSessionReady).toBe(true);
+
             const immediateListener = vi.fn(() => {});
             const lazyListener = vi.fn(() => {});
             runtime._onSessionReady(immediateListener, true);
@@ -168,6 +182,59 @@ describe('wsIoClientRuntime', () => {
             expect(removedListener).toHaveBeenCalledOnce();
         } finally {
             await runtime._disconnect();
+        }
+    });
+
+    it('should dispatch ready to the listeners registered before the ready hook', async ({ expect }) => {
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const calls: string[] = [];
+        let removeListener: () => void;
+        const client = new WsIoClient(
+            'ws://example.test/app',
+            {
+                onSessionReadyHandler(session, { isReconnect }) {
+                    calls.push('hook');
+                    if (isReconnect) return;
+                    removeListener();
+                    session.client.onSessionReady(() => void calls.push('immediate'), { immediate: true });
+                    session.client.onSessionReady(() => void calls.push('deferred'));
+                },
+                reconnectDelay: 0,
+            },
+        );
+
+        removeListener = client.onSessionReady(() => void calls.push('removed'));
+        client.onSessionReady(() => void calls.push('existing'));
+
+        const handshake = async (ws: FakeWebSocket) => {
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+        };
+
+        try {
+            await client.connect();
+            const first = FakeWebSocket.instances[0]!;
+            await handshake(first);
+            expect(calls).toEqual([
+                'hook',
+                'immediate',
+                'existing',
+            ]);
+
+            calls.length = 0;
+            first.emitClose();
+            await waitFor(() => FakeWebSocket.instances.length === 2);
+            await handshake(FakeWebSocket.instances[1]!);
+            expect(calls).toEqual([
+                'hook',
+                'existing',
+                'immediate',
+                'deferred',
+            ]);
+        } finally {
+            await client.disconnect();
         }
     });
 
