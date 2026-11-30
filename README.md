@@ -6,7 +6,7 @@
 [![codecov][codecov-src]][codecov-href]
 [![License][license-src]][license-href]
 
-Event-based WebSocket client for [ws.io-rs](https://github.com/ws-io/ws.io-rs) servers with automatic reconnection and buffered emits. ESM only and built on the global `WebSocket`; packet transformers are not supported, so the server namespace must keep the default no-op transformer.
+Event-based WebSocket client for [ws.io-rs](https://github.com/ws-io/ws.io-rs) servers with automatic reconnection and buffered emits. ESM only and built on the global `WebSocket`, so it runs on Node.js, Bun, and browsers; packet transformers are not supported, so the server namespace must keep the default no-op transformer.
 
 - [✨ Release Notes](./CHANGELOG.md)
 

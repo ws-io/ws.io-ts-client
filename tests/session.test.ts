@@ -26,6 +26,7 @@ class FakeWebSocket {
     });
 
     autoClose = true;
+    readyState = 0;
     onclose: ((event: CloseEvent) => unknown) | null = null;
     onmessage: ((event: MessageEvent) => unknown) | null = null;
     onopen: ((event: Event) => unknown) | null = null;
@@ -39,6 +40,7 @@ class FakeWebSocket {
     }
 
     emitOpen() {
+        this.readyState = 1;
         this.onopen?.({} as Event);
     }
 }
@@ -60,7 +62,7 @@ function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
             ...config,
         },
         _disconnect: vi.fn(async () => {}),
-        _eventHandlers: {},
+        _eventHandlers: new Map(),
         _invokeSessionCloseHandlers: vi.fn(() => {}),
         _invokeSessionReadyHandlers: vi.fn(() => {}),
         _wakeSendEventDataPromise: vi.fn(() => {}),
@@ -94,6 +96,27 @@ async function waitFor(predicate: () => boolean) {
 
 // Keep lifecycle tests sequential: mock clearing and the console spy are shared.
 describe('wsIoClientSession', () => {
+    it.for([
+        0,
+        '',
+        false,
+        null,
+    ])('should send a falsy synchronous init handler result %o as init response data', async (value, { expect }) => {
+        const { session, ws } = createSession({ initHandler: () => value });
+
+        try {
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+
+            const initResponse = wsIoPacketMsgpackCodec.decode(ws.sent.at(-1) as WsIoEncodedPacketData);
+            expect(initResponse.type).toBe(WsIoPacketType.Init);
+            expect(wsIoPacketMsgpackCodec.decodeData(initResponse.data!)).toBe(value);
+        } finally {
+            await session._cleanup();
+        }
+    });
+
     it('should perform init to ready handshake and wakes buffered emit flushing', async ({ expect }) => {
         const initHandler = vi.fn(() => ['client-init']);
         const onSessionReadyHandler = vi.fn(() => {});
@@ -176,12 +199,15 @@ describe('wsIoClientSession', () => {
             ws,
         } = createSession();
 
-        runtime._eventHandlers.event = new Map([
-            [
-                0,
-                handler,
-            ],
-        ]);
+        runtime._eventHandlers.set(
+            'event',
+            new Map([
+                [
+                    0,
+                    handler,
+                ],
+            ]),
+        );
 
         ws.emitOpen();
         ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
@@ -217,16 +243,19 @@ describe('wsIoClientSession', () => {
             ws,
         } = createSession();
 
-        runtime._eventHandlers.event = new Map([
-            [
-                0,
-                async (payload: string) => {
-                    calls.push(`start:${payload}`);
-                    if (payload === 'first') await firstHandlerStarted;
-                    calls.push(`end:${payload}`);
-                },
-            ],
-        ]);
+        runtime._eventHandlers.set(
+            'event',
+            new Map([
+                [
+                    0,
+                    async (payload: string) => {
+                        calls.push(`start:${payload}`);
+                        if (payload === 'first') await firstHandlerStarted;
+                        calls.push(`end:${payload}`);
+                    },
+                ],
+            ]),
+        );
 
         ws.emitOpen();
         ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
@@ -268,15 +297,18 @@ describe('wsIoClientSession', () => {
             ws,
         } = createSession();
 
-        runtime._eventHandlers.event = new Map([
-            [
-                0,
-                async () => {
-                    hasStarted = true;
-                    await new Promise<void>(() => {});
-                },
-            ],
-        ]);
+        runtime._eventHandlers.set(
+            'event',
+            new Map([
+                [
+                    0,
+                    async () => {
+                        hasStarted = true;
+                        await new Promise<void>(() => {});
+                    },
+                ],
+            ]),
+        );
 
         ws.emitOpen();
         ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
@@ -301,12 +333,15 @@ describe('wsIoClientSession', () => {
         } = createSession();
 
         const handler = vi.fn(() => {});
-        runtime._eventHandlers.event = new Map([
-            [
-                0,
-                handler,
-            ],
-        ]);
+        runtime._eventHandlers.set(
+            'event',
+            new Map([
+                [
+                    0,
+                    handler,
+                ],
+            ]),
+        );
 
         ws.emitOpen();
         ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));

@@ -17,6 +17,8 @@ export interface WsIoClientConfig<
     initHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>, data?: unknown) => Promisable<unknown>;
     initHandlerTimeout?: number;
     initPacketTimeout?: number;
+    // Encoded event packets above this many bytes make emit throw instead of being dropped by the server
+    maxOutgoingMessageSize?: number;
     // Enables jittered backoff: after n consecutive attempts without a ready session, waits a random
     // delay between reconnectDelay and reconnectDelay × 2^(n-1), capped at this value
     maxReconnectDelay?: number;

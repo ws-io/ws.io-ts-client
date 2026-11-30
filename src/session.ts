@@ -2,7 +2,10 @@ import { AsyncQueue } from './_internals/async-queue';
 import { AtomicStatus } from './_internals/atomic-status';
 import { assertEncodedPacketData } from './_internals/packet-data';
 import type { WsIoClientRuntime } from './_internals/runtime';
-import { waitWithTimeout } from './_internals/timing';
+import {
+    raceAbort,
+    waitWithTimeout,
+} from './_internals/timing';
 import {
     WsIoPacket,
     WsIoPacketType,
@@ -15,6 +18,9 @@ import type {
 } from './types';
 
 type WsIoWebSocketData = ArrayBuffer | ArrayBufferView<ArrayBuffer>;
+
+// Equals WebSocket.OPEN; a literal so environments whose WebSocket lacks the static constants still work
+const webSocketOpenState = 1;
 
 // Enums
 enum SessionStatus {
@@ -34,15 +40,14 @@ export class WsIoClientSession<
 > {
     // Private properties
     readonly #eventDispatchAbortController = new AbortController();
-    readonly #eventDispatchAbortPromise: Promise<void>;
     readonly #eventDispatchPromise: Promise<void>;
     readonly #eventQueue = new AsyncQueue<WsIoPacket>();
     readonly #runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>;
     readonly #status = new AtomicStatus(SessionStatus.Created);
     readonly #ws: WebSocket;
-    #initTimeoutTimeout?: NodeJS.Timeout;
-    #pingIntervalTimer?: NodeJS.Timeout;
-    #readyTimeoutTimeout?: NodeJS.Timeout;
+    #initPacketTimer?: ReturnType<typeof setTimeout>;
+    #pingIntervalTimer?: ReturnType<typeof setTimeout>;
+    #readyPacketTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
     #resolveClose?: (event?: CloseEvent) => void;
 
@@ -52,10 +57,6 @@ export class WsIoClientSession<
     constructor(runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>, ws: WebSocket) {
         this.#runtime = runtime;
         this.#ws = ws;
-        this.#eventDispatchAbortPromise = new Promise((resolve) => {
-            this.#eventDispatchAbortController.signal.addEventListener('abort', () => resolve(), { once: true });
-        });
-
         this.#eventDispatchPromise = this.#runEventDispatcher();
 
         this._waitForClose = new Promise((resolve) => {
@@ -74,14 +75,14 @@ export class WsIoClientSession<
             }
 
             this.#status.store(SessionStatus.AwaitingInit);
-            this.#initTimeoutTimeout = setTimeout(
+            this.#initPacketTimer = setTimeout(
                 () => {
                     if (this.#status.is(SessionStatus.AwaitingInit)) this._close();
                 },
                 this.#runtime._config.initPacketTimeout,
             );
 
-            // Create ping interval timer to send 1-byte heartbeat frame to keep the connection alive
+            // The server treats any 1-byte binary frame as a heartbeat
             this.#pingIntervalTimer = setInterval(
                 () => {
                     try {
@@ -107,7 +108,7 @@ export class WsIoClientSession<
     async #dispatchEventPacket(packet: WsIoPacket) {
         if (this.#eventDispatchAbortController.signal.aborted || !this.isReady || !packet.key) return;
 
-        const handlers = this.#runtime._eventHandlers[packet.key];
+        const handlers = this.#runtime._eventHandlers.get(packet.key);
         if (!handlers) return;
 
         const data = packet.data ? this.#runtime._config.packetCodec.decodeData(packet.data) ?? [] : [];
@@ -128,10 +129,7 @@ export class WsIoClientSession<
             }),
         );
 
-        await Promise.race([
-            handlersPromise,
-            this.#eventDispatchAbortPromise,
-        ]);
+        await raceAbort(handlersPromise, this.#eventDispatchAbortController.signal);
     }
 
     #finishClose(event?: CloseEvent) {
@@ -152,6 +150,7 @@ export class WsIoClientSession<
     }
 
     #handleEventPacket(packet: WsIoPacket) {
+        // Custom codecs may skip the key validation the built-in ones do
         if (!packet.key) throw new Error('Event packet missing key');
         this.#eventQueue.send(packet);
     }
@@ -171,7 +170,6 @@ export class WsIoClientSession<
     }
 
     async #handleInitPacket(packetData?: WsIoPacketData) {
-        // Verify current state; only valid from AwaitingInit → Initiating
         const status = this.#status.get();
         switch (status) {
             case SessionStatus.AwaitingInit:
@@ -180,10 +178,8 @@ export class WsIoClientSession<
             default: throw new Error(`Received init packet in invalid status: ${status}`);
         }
 
-        // Clear init-timeout task
-        if (this.#initTimeoutTimeout) clearTimeout(this.#initTimeoutTimeout);
+        if (this.#initPacketTimer) clearTimeout(this.#initPacketTimer);
 
-        // Invoke initHandler with timeout protection if configured
         const decodedPacketData = packetData
             ? this.#runtime._config.packetCodec.decodeData(packetData)
             : undefined;
@@ -197,23 +193,19 @@ export class WsIoClientSession<
             ? this.#runtime._config.packetCodec.encodeData(responseData)
             : undefined;
 
-        // Transition state to AwaitingReady
         this.#status.tryTransition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
 
-        // Spawn ready-timeout watchdog to close session if Ready is not received in time
-        this.#readyTimeoutTimeout = setTimeout(
+        this.#readyPacketTimer = setTimeout(
             () => {
                 if (this.#status.is(SessionStatus.AwaitingReady)) this._close();
             },
             this.#runtime._config.readyPacketTimeout,
         );
 
-        // Send init packet
         this.#sendPacket(WsIoPacket.newInit(encodedResponseData));
     }
 
     #handleReadyPacket() {
-        // Verify current state; only valid from AwaitingReady → Ready
         const status = this.#status.get();
         switch (status) {
             case SessionStatus.AwaitingReady:
@@ -223,18 +215,14 @@ export class WsIoClientSession<
             default: throw new Error(`Received ready packet in invalid status: ${status}`);
         }
 
-        // Clear ready-timeout task
-        if (this.#readyTimeoutTimeout) clearTimeout(this.#readyTimeoutTimeout);
+        if (this.#readyPacketTimer) clearTimeout(this.#readyPacketTimer);
 
-        // Wake send event data promise
         this.#runtime._wakeSendEventDataPromise?.();
 
-        // Invoke onSessionReadyHandler if configured
         (async () => await this.#runtime._config.onSessionReadyHandler?.(this))().catch(
             (error: unknown) => console.error('ws.io client session ready handler failed', error),
         );
 
-        // Invoke session ready listeners registered through the client
         this.#runtime._invokeSessionReadyHandlers();
     }
 
@@ -271,23 +259,16 @@ export class WsIoClientSession<
 
     // Internal methods
     async _cleanup() {
-        // Set state to Closing
         this.#status.store(SessionStatus.Closing);
 
-        // Stop event dispatch and drop queued packets.
         this.#stopEventDispatch();
         await this.#eventDispatchPromise;
 
-        // Clear timeouts
-        if (this.#initTimeoutTimeout) clearTimeout(this.#initTimeoutTimeout);
+        if (this.#initPacketTimer) clearTimeout(this.#initPacketTimer);
         if (this.#pingIntervalTimer) clearInterval(this.#pingIntervalTimer);
-        if (this.#readyTimeoutTimeout) clearTimeout(this.#readyTimeoutTimeout);
-
-        // Cancel all ongoing operations via cancel token
-        // TODO?
+        if (this.#readyPacketTimer) clearTimeout(this.#readyPacketTimer);
 
         try {
-            // Invoke onSessionCloseHandler with timeout protection if configured
             await waitWithTimeout(
                 this.#runtime._config.onSessionCloseHandlerTimeout,
                 this.#runtime._config.onSessionCloseHandler?.(this),
@@ -295,16 +276,13 @@ export class WsIoClientSession<
         } catch {
             // Ignore cleanup hook failures so runtime shutdown/reconnect can make progress.
         } finally {
-            // Set state to Closed
             this.#status.store(SessionStatus.Closed);
         }
 
-        // Invoke session close listeners registered through the client
         this.#runtime._invokeSessionCloseHandlers();
     }
 
     _close() {
-        // Skip if session is already Closing or Closed, otherwise set state to Closing
         switch (this.#status.get()) {
             case SessionStatus.Closed:
             case SessionStatus.Closing:
@@ -314,12 +292,13 @@ export class WsIoClientSession<
 
         this.#stopEventDispatch();
 
-        // Send websocket close frame to initiate graceful shutdown
         this.#closeWebSocket();
     }
 
-    _emit_event_data(data: WsIoEncodedPacketData) {
+    _emitEventData(data: WsIoEncodedPacketData) {
         this.#status.ensure(SessionStatus.Ready, (status) => `Cannot emit event data in invalid status: ${status}`);
+        // send() silently drops data once closing starts; throwing keeps the packet for the next session
+        if (this.#ws.readyState !== webSocketOpenState) throw new Error('WebSocket is not open');
         this.#ws.send(toWsIoWebSocketData(data));
         return true;
     }

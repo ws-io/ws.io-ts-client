@@ -60,10 +60,10 @@
     }
   },
   "dependencies": {
+    "@kikiutils/shared": "^24.0.1",
     "defu": "^6.1.7",
     "msgpackr": "^2.1.4",
     "p-mutex": "^1.0.0",
-    "ts-extras": "^3.0.0",
     "type-fest": "^6.0.3",
     "yocto-queue": "^1.2.2"
   },
@@ -79,6 +79,7 @@
     "eslint": "^10.16.0",
     "knip": "^6.49.0",
     "publint": "^0.3.25",
+    "ts-extras": "^3.0.0",
     "tsdown": "^0.23.7",
     "typescript": "^6.0.3",
     "unplugin-unused": "^0.6.0",

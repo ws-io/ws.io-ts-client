@@ -20,10 +20,6 @@ export class WsIoClient<
     }
 
     // Public getters
-    get cancelled() {
-        return this.#runtime._cancelled;
-    }
-
     get isSessionReady() {
         return this.#runtime._isSessionReady;
     }
@@ -58,11 +54,6 @@ export class WsIoClient<
         this.#runtime._off(event);
     }
 
-    offByHandlerId(event: keyof ToClientEvents | (string & {}), handlerId: number) {
-        assertEventKey(event);
-        this.#runtime._offByHandlerId(event, handlerId);
-    }
-
     onSessionClose(handler: (client: this) => Promisable<void>) {
         return this.#runtime._onSessionClose(handler as SessionHandler<ToServerEvents, ToClientEvents>);
     }
@@ -78,5 +69,5 @@ export class WsIoClient<
 // Functions
 function assertEventKey(event: unknown): asserts event is string {
     if (typeof event !== 'string') throw new TypeError('Event must be a string');
-    if (!event) throw new Error('Event key cannot be empty');
+    if (!event) throw new TypeError('Event key cannot be empty');
 }

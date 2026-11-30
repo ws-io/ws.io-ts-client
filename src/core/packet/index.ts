@@ -1,4 +1,4 @@
-import { getEnumNumberValues } from '../../_internals/enum';
+import { getEnumNumberValues } from '@kikiutils/shared/enum';
 
 export type InnerPacket = [WsIoPacketType, null | string, null | WsIoPacketData];
 export type WsIoPacketData = ArrayBufferView;
@@ -16,8 +16,7 @@ export enum WsIoPacketType {
     Ready = 3,
 }
 
-// Constants
-const wsIoPacketTypes: readonly unknown[] = getEnumNumberValues(WsIoPacketType);
+const wsIoPacketTypes: ReadonlySet<unknown> = new Set(getEnumNumberValues(WsIoPacketType));
 
 export const WsIoPacket = Object.freeze({
     fromInner(innerPacket: unknown): WsIoPacket {
@@ -41,7 +40,7 @@ export const WsIoPacket = Object.freeze({
         };
     },
     newEvent(event: string, data?: WsIoPacketData): WsIoPacket {
-        if (!event) throw new Error('Event key cannot be empty');
+        if (!event) throw new TypeError('Event key cannot be empty');
         return newPacket(WsIoPacketType.Event, event, data);
     },
     newInit(data?: WsIoPacketData): WsIoPacket {
@@ -62,7 +61,7 @@ function describeValue(value: unknown) {
 }
 
 function isWsIoPacketType(value: unknown): value is WsIoPacketType {
-    return wsIoPacketTypes.includes(value);
+    return wsIoPacketTypes.has(value);
 }
 
 function newPacket(type: WsIoPacketType, key?: string, data?: WsIoPacketData): WsIoPacket {

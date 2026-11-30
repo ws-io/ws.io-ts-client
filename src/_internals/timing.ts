@@ -1,31 +1,34 @@
 import type { Promisable } from 'type-fest';
 
-export async function delay(ms: number, signal?: AbortSignal): Promise<void> {
-    return await new Promise((resolve) => {
-        if (signal?.aborted) {
-            resolve();
-            return;
-        }
-
-        const done = () => {
-            // eslint-disable-next-line ts/no-use-before-define -- done only runs after timeout is assigned
-            clearTimeout(timeout);
-            signal?.removeEventListener('abort', done);
-            resolve();
-        };
-
-        const timeout = setTimeout(done, ms);
-        signal?.addEventListener('abort', done, { once: true });
+// Removes its abort listener once `promise` settles, so a long-lived signal does not keep a reaction per call
+export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
+    if (signal.aborted) return undefined;
+    let onAbort: (() => void) | undefined;
+    const aborted = new Promise<undefined>((resolve) => {
+        onAbort = () => resolve(undefined);
+        signal.addEventListener('abort', onAbort, { once: true });
     });
+
+    try {
+        return await Promise.race([
+            promise,
+            aborted,
+        ]);
+    } finally {
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+    }
 }
 
-export async function waitWithTimeout<T>(timeoutMs: number, promisable?: Promisable<T>): Promise<T | undefined> {
-    if (!promisable) return undefined;
-    return await new Promise<T>((resolve, reject) => {
-        const timeout = setTimeout(() => reject(new Error('Timeout')), timeoutMs);
-        (promisable instanceof Promise ? promisable : Promise.resolve(promisable))
-            .then(resolve)
-            .catch(reject)
-            .finally(() => clearTimeout(timeout));
-    });
+export async function waitWithTimeout<T>(timeoutMs: number, value: Promisable<T>): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+        return await Promise.race([
+            value,
+            new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`Timed out after ${timeoutMs}ms`)), timeoutMs);
+            }),
+        ]);
+    } finally {
+        clearTimeout(timer);
+    }
 }

@@ -5,10 +5,7 @@ import {
 } from 'vitest';
 
 import { AsyncQueue } from '../src/_internals/async-queue';
-import {
-    delay,
-    waitWithTimeout,
-} from '../src/_internals/timing';
+import { waitWithTimeout } from '../src/_internals/timing';
 
 describe.concurrent('asyncQueue', () => {
     it('should deliver a send to an already waiting receiver', async ({ expect }) => {
@@ -47,24 +44,11 @@ describe.concurrent('asyncQueue', () => {
 });
 
 describe('async timing utilities', () => {
-    it('should resolve delay early when aborted', async ({ expect }) => {
-        vi.useFakeTimers();
-        try {
-            const controller = new AbortController();
-            const promise = delay(1_000, controller.signal);
-
-            controller.abort();
-            await expect(promise).resolves.toBeUndefined();
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
     it('should reject waitWithTimeout when the operation does not settle in time', async ({ expect }) => {
         vi.useFakeTimers();
         try {
             await Promise.all([
-                expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timeout'),
+                expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timed out after 10ms'),
                 vi.advanceTimersByTimeAsync(10),
             ]);
         } finally {
