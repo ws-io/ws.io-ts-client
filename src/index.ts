@@ -9,6 +9,8 @@ import type {
 } from './types';
 import type { WsIoClientConfig } from './types/config';
 
+type EventKey<T> = Extract<keyof T, string> | (string & {});
+
 export class WsIoClient<
     ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
@@ -31,7 +33,7 @@ export class WsIoClient<
         return await this.#runtime._disconnect();
     }
 
-    emit<E extends keyof ToServerEvents | (string & {})>(
+    emit<E extends EventKey<ToServerEvents>>(
         event: E,
         ...params: E extends keyof ToServerEvents ? Parameters<ToServerEvents[E]> : unknown[]
     ) {
@@ -39,7 +41,7 @@ export class WsIoClient<
         this.#runtime._emit(event, params.length ? params : undefined);
     }
 
-    on<E extends keyof ToClientEvents | (string & {})>(
+    on<E extends EventKey<ToClientEvents>>(
         event: E,
         callback: E extends keyof ToClientEvents ? ToClientEvents[E] : (...args: unknown[]) => unknown,
     ) {
@@ -47,7 +49,7 @@ export class WsIoClient<
         return this.#runtime._on(event, callback);
     }
 
-    off(event: keyof ToClientEvents | (string & {})) {
+    off(event: EventKey<ToClientEvents>) {
         assertEventKey(event);
         this.#runtime._off(event);
     }

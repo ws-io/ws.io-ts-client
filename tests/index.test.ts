@@ -74,8 +74,11 @@ describe.concurrent('wsIoClient public guards', () => {
     ] as const)('should reject event name %j', ([event, message], { expect }) => {
         const client = new WsIoClient('ws://example.test');
 
+        // @ts-expect-error -- The numeric test case also exercises the JavaScript caller's runtime guard.
         expect(() => client.emit(event)).toThrow(message);
+        // @ts-expect-error -- on rejects the same numeric key.
         expect(() => client.on(event, () => {})).toThrow(message);
+        // @ts-expect-error -- off rejects the same numeric key.
         expect(() => client.off(event)).toThrow(message);
     });
 
