@@ -20,7 +20,10 @@ import {
 } from '../_helpers/websocket';
 
 describe('wsIoClientRuntime', () => {
-    afterEach(() => FakeWebSocket.reset());
+    afterEach(() => {
+        FakeWebSocket.reset();
+        vi.useRealTimers();
+    });
 
     it('should connect to configured requestPath while preserving namespace in query', async ({ expect }) => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
@@ -314,6 +317,108 @@ describe('wsIoClientRuntime', () => {
 
         runtime._emit('event', ['pending']);
         await expect(runtime._disconnect()).resolves.toBeUndefined();
+    });
+
+    it('should open a single connection for concurrent connects and accept emits after reconnecting', async ({ expect }) => {
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const runtime = new WsIoClientRuntime({} as never, 'ws://example.test/app');
+        try {
+            await Promise.all([
+                runtime._connect(),
+                runtime._connect(),
+            ]);
+
+            expect(FakeWebSocket.instances).toHaveLength(1);
+
+            await Promise.all([
+                runtime._disconnect(),
+                runtime._disconnect(),
+            ]);
+
+            expect(() => runtime._emit('event')).toThrow('Cannot emit while the client is not connected');
+
+            await runtime._connect();
+            expect(FakeWebSocket.instances).toHaveLength(2);
+            runtime._emit('event');
+
+            const ws = FakeWebSocket.instances[1]!;
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+            await waitFor(() => decodeSentPackets(ws, wsIoPacketMsgpackCodec).some((packet) => packet.key === 'event'));
+        } finally {
+            await runtime._disconnect();
+        }
+    });
+
+    it('should grow the reconnect delay exponentially up to maxReconnectDelay and reset it after a ready session', async ({ expect }) => {
+        vi.useFakeTimers();
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        // The first delay is always the base, so the second one checks that jitter is applied
+        vi.spyOn(Math, 'random').mockReturnValueOnce(1).mockReturnValueOnce(0.5).mockReturnValue(1);
+        const runtime = new WsIoClientRuntime(
+            {} as never,
+            'ws://example.test/app',
+            {
+                maxReconnectDelay: 1000,
+                reconnectDelay: 100,
+            },
+        );
+
+        const expectReconnectAfter = async (delayMs: number) => {
+            const count = FakeWebSocket.instances.length;
+            await vi.advanceTimersByTimeAsync(delayMs - 1);
+            expect(FakeWebSocket.instances).toHaveLength(count);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(FakeWebSocket.instances).toHaveLength(count + 1);
+        };
+
+        const handshake = async (ws: FakeWebSocket, ready: boolean) => {
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+            if (ready) ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+            await flushMicrotasks();
+        };
+
+        try {
+            await runtime._connect();
+            for (const [delayMs, initBeforeClose] of [
+                [
+                    100,
+                    false,
+                ],
+                [
+                    150,
+                    false,
+                ],
+                [
+                    400,
+                    true,
+                ],
+                [
+                    800,
+                    false,
+                ],
+                [
+                    1000,
+                    false,
+                ],
+            ] as const) {
+                const ws = FakeWebSocket.instances.at(-1)!;
+                if (initBeforeClose) await handshake(ws, false);
+                ws.emitClose();
+                await expectReconnectAfter(delayMs);
+            }
+
+            const ws = FakeWebSocket.instances.at(-1)!;
+            await handshake(ws, true);
+            ws.emitClose();
+            await expectReconnectAfter(100);
+        } finally {
+            await runtime._disconnect();
+        }
     });
 
     it('should reject emits whose encoded packet exceeds maxOutgoingMessageSize', async ({ expect }) => {

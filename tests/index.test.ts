@@ -16,17 +16,16 @@ describe.concurrent('wsIoClient public guards', () => {
         expect(() => new WsIoClient('ws://example.test/a-b_c.d/E9')).not.toThrow();
     });
 
-    it('should reject invalid request paths before URL rewriting', ({ expect }) => {
-        for (const requestPath of [
-            '/世界',
-            '/a%20b',
-            '/a/../b',
-            '/a\\b',
-            '/a\tb',
-            '/a\nb',
-        ]) {
-            expect(() => new WsIoClient('ws://example.test/test', { requestPath })).toThrow('Invalid path:');
-        }
+    it.for([
+        '/世界',
+        '/😀',
+        '/a%20b',
+        '/a/../b',
+        '/a\\b',
+        '/a\tb',
+        '/a\nb',
+    ])('should reject invalid request path %j before URL rewriting', (requestPath, { expect }) => {
+        expect(() => new WsIoClient('ws://example.test/test', { requestPath })).toThrow('Invalid path:');
     });
 
     it('should reject out-of-range or non-numeric durations', ({ expect }) => {
@@ -59,20 +58,21 @@ describe.concurrent('wsIoClient public guards', () => {
         )).not.toThrow();
     });
 
-    it('should reject non-string event names', ({ expect }) => {
+    it.for([
+        [
+            1,
+            'Event must be a string',
+        ],
+        [
+            '',
+            'Event key cannot be empty',
+        ],
+    ] as const)('should reject event name %j', ([event, message], { expect }) => {
         const client = new WsIoClient('ws://example.test');
 
-        expect(() => client.emit(1)).toThrow('Event must be a string');
-        expect(() => client.on(1, () => {})).toThrow('Event must be a string');
-        expect(() => client.off(1)).toThrow('Event must be a string');
-    });
-
-    it('should reject empty event names', ({ expect }) => {
-        const client = new WsIoClient('ws://example.test');
-
-        expect(() => client.emit('')).toThrow('Event key cannot be empty');
-        expect(() => client.on('', () => {})).toThrow('Event key cannot be empty');
-        expect(() => client.off('')).toThrow('Event key cannot be empty');
+        expect(() => client.emit(event)).toThrow(message);
+        expect(() => client.on(event, () => {})).toThrow(message);
+        expect(() => client.off(event)).toThrow(message);
     });
 
     it('should not allow emit before connect starts the runtime', ({ expect }) => {
