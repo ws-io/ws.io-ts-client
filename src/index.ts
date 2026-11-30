@@ -8,7 +8,6 @@ import type {
 } from './types';
 import type { WsIoClientConfig } from './types/config';
 
-// Classes
 export class WsIoClient<
     ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
@@ -19,12 +18,10 @@ export class WsIoClient<
         this.#runtime = new WsIoClientRuntime(this, url, config);
     }
 
-    // Public getters
     get isSessionReady() {
         return this.#runtime._isSessionReady;
     }
 
-    // Public methods
     async connect() {
         return await this.#runtime._connect();
     }
@@ -66,7 +63,6 @@ export class WsIoClient<
     }
 }
 
-// Functions
 function assertEventKey(event: unknown): asserts event is string {
     if (typeof event !== 'string') throw new TypeError('Event must be a string');
     if (!event) throw new TypeError('Event key cannot be empty');

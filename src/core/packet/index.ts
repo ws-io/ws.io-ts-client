@@ -55,7 +55,6 @@ export const WsIoPacket = Object.freeze({
     },
 });
 
-// Functions
 function describeValue(value: unknown) {
     return typeof value === 'number' || typeof value === 'string' ? JSON.stringify(value) : typeof value;
 }

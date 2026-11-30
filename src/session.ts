@@ -22,7 +22,6 @@ type WsIoWebSocketData = ArrayBuffer | ArrayBufferView<ArrayBuffer>;
 // Equals WebSocket.OPEN; a literal so environments whose WebSocket lacks the static constants still work
 const webSocketOpenState = 1;
 
-// Enums
 enum SessionStatus {
     AwaitingInit,
     AwaitingReady,
@@ -33,12 +32,10 @@ enum SessionStatus {
     Ready,
 }
 
-// Classes
 export class WsIoClientSession<
     ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
-    // Private properties
     readonly #eventDispatchAbortController = new AbortController();
     readonly #eventDispatchPromise: Promise<void>;
     readonly #eventQueue = new AsyncQueue<WsIoPacket>();
@@ -51,7 +48,6 @@ export class WsIoClientSession<
     #reachedReady = false;
     #resolveClose?: (event?: CloseEvent) => void;
 
-    // Internal properties
     readonly _waitForClose: Promise<CloseEvent | undefined>;
 
     constructor(runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>, ws: WebSocket) {
@@ -96,7 +92,6 @@ export class WsIoClientSession<
         };
     }
 
-    // Private methods
     #closeWebSocket() {
         try {
             this.#ws.close();
@@ -117,16 +112,19 @@ export class WsIoClientSession<
         // Wire data is untrusted; the events map only describes the expected shape
         const args = data as never[];
         const handlersPromise = Promise.all(
-            [...handlers.values()].map(async (handler) => {
-                try {
-                    await Promise.resolve().then(() => {
-                        if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
-                        return handler(...args);
-                    });
-                } catch {
-                    // Let other listeners and later packets continue after a listener fails.
-                }
-            }),
+            Array.from(
+                handlers.values(),
+                async (handler) => {
+                    try {
+                        await Promise.resolve().then(() => {
+                            if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
+                            return handler(...args);
+                        });
+                    } catch {
+                        // Let other listeners and later packets continue after a listener fails.
+                    }
+                },
+            ),
         );
 
         await raceAbort(handlersPromise, this.#eventDispatchAbortController.signal);
@@ -248,7 +246,6 @@ export class WsIoClientSession<
         this.#eventQueue.closeAndClear();
     }
 
-    // Internal getters
     get _reachedReady() {
         return this.#reachedReady;
     }
@@ -257,7 +254,6 @@ export class WsIoClientSession<
         return this.#status.is(SessionStatus.Created);
     }
 
-    // Internal methods
     async _cleanup() {
         this.#status.store(SessionStatus.Closing);
 
@@ -303,7 +299,6 @@ export class WsIoClientSession<
         return true;
     }
 
-    // Public getters
     get client() {
         return this.#runtime._client;
     }

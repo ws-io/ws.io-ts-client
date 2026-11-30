@@ -32,12 +32,10 @@ export type SessionHandler<
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > = (client: WsIoClient<ToServerEvents, ToClientEvents>) => Promisable<void>;
 
-// Classes
 export class WsIoClientRuntime<
     ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
     ToClientEvents extends EventsMap<ToClientEvents> = DefaultEventsMap,
 > {
-    // Private properties
     readonly #connectUrl: URL;
     readonly #operateLock = new Mutex();
     readonly #sendEventDataQueue = new AsyncQueue<WsIoEncodedPacketData>();
@@ -51,7 +49,6 @@ export class WsIoClientRuntime<
     #sendEventDataPromise?: Promise<void>;
     #session?: WsIoClientSession<ToServerEvents, ToClientEvents>;
 
-    // Internal properties
     readonly _client: WsIoClient<ToServerEvents, ToClientEvents>;
     readonly _config: Readonly<ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>>;
     readonly _eventHandlers = new Map<string, Map<number, EventHandler>>();
@@ -95,7 +92,6 @@ export class WsIoClientRuntime<
         this._client = client;
     }
 
-    // Private methods
     #addSessionHandler(
         handlers: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>,
         handler: SessionHandler<ToServerEvents, ToClientEvents>,
@@ -124,8 +120,7 @@ export class WsIoClientRuntime<
         handlers: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>,
         kind: 'close' | 'ready',
     ) {
-        // Snapshot ids so listeners added during dispatch do not run for the current session
-        // eslint-disable-next-line unicorn/no-useless-spread -- copy keys so deletions during dispatch are honored
+        // eslint-disable-next-line unicorn/no-useless-spread -- snapshot so listeners added during dispatch are not invoked by this loop
         for (const handlerId of [...handlers.keys()]) {
             const handler = handlers.get(handlerId);
             if (handler) this.#invokeSessionHandler(handler, kind);
@@ -168,12 +163,10 @@ export class WsIoClientRuntime<
         return session._reachedReady;
     }
 
-    // Internal getters
     get _isSessionReady() {
         return this.#session?.isReady ?? false;
     }
 
-    // Internal methods
     async _connect() {
         await this.#operateLock.withLock(() => {
             if (this.#running) return;
@@ -289,7 +282,6 @@ export class WsIoClientRuntime<
     }
 }
 
-// Functions
 function getReconnectDelay(base: number, max: number | undefined, failures: number) {
     if (max === undefined || max <= base) return base;
     // Capping the exponent keeps a zero base from becoming 0 × Infinity = NaN after many failures

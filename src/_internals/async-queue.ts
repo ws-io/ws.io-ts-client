@@ -2,12 +2,10 @@ import type { Promisable } from 'type-fest';
 import Queue from 'yocto-queue';
 
 export class AsyncQueue<T> {
-    // Private properties
     readonly #queue = new Queue<T>();
     readonly #resolvers = new Queue<((value: Promisable<null | T>) => void)>();
     #closed = false;
 
-    // Symbols
     async* [Symbol.asyncIterator]() {
         while (true) {
             const value = await this.recv();
@@ -16,12 +14,10 @@ export class AsyncQueue<T> {
         }
     }
 
-    // Public getters
     get closed() {
         return this.#closed;
     }
 
-    // Public methods
     closeAndClear() {
         this.#closed = true;
         this.#queue.clear();
