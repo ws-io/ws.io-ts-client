@@ -115,6 +115,41 @@ describe('wsIoClientRuntime', () => {
         await runtime._disconnect();
     });
 
+    it('should distinguish omitted event data from an explicit MessagePack nil argument', async ({ expect }) => {
+        vi.stubGlobal('WebSocket', FakeWebSocket);
+        const client = new WsIoClient('ws://example.test/app');
+        await client.connect();
+        try {
+            const ws = FakeWebSocket.instances[0]!;
+            ws.emitOpen();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+            await flushMicrotasks();
+            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+
+            client.emit('update');
+            client.emit('update', undefined);
+            client.emit('update', null);
+            client.emit('update', { name: undefined });
+
+            const events = () => decodeSentPackets(ws, wsIoPacketMsgpackCodec).filter((packet) => packet.key === 'update');
+            await waitFor(() => events().length === 4);
+            const [
+                omitted,
+                explicitUndefined,
+                explicitNull,
+                nested,
+            ] = events();
+
+            const nilArgument = Uint8Array.of(0x91, 0xC0);
+            expect(omitted!.data).toBeUndefined();
+            expect(explicitUndefined!.data).toStrictEqual(nilArgument);
+            expect(explicitNull!.data).toStrictEqual(nilArgument);
+            expect(wsIoPacketMsgpackCodec.decodeData(nested!.data!)).toStrictEqual([{ name: null }]);
+        } finally {
+            await client.disconnect();
+        }
+    });
+
     it('should run session ready listeners on every ready and immediately only when requested', async ({ expect }) => {
         vi.stubGlobal('WebSocket', FakeWebSocket);
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
