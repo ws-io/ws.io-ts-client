@@ -3,7 +3,7 @@ import {
     it,
 } from 'vitest';
 
-import { AtomicStatus } from '../src/_internals/atomic-status';
+import { AtomicStatus } from '../../src/_internals/atomic-status';
 
 describe.concurrent('atomicStatus', () => {
     it('should guard current status and validates transitions', ({ expect }) => {

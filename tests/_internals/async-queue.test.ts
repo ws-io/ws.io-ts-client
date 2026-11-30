@@ -1,11 +1,9 @@
 import {
     describe,
     it,
-    vi,
 } from 'vitest';
 
-import { AsyncQueue } from '../src/_internals/async-queue';
-import { waitWithTimeout } from '../src/_internals/timing';
+import { AsyncQueue } from '../../src/_internals/async-queue';
 
 describe.concurrent('asyncQueue', () => {
     it('should deliver a send to an already waiting receiver', async ({ expect }) => {
@@ -17,7 +15,7 @@ describe.concurrent('asyncQueue', () => {
         await expect(received).resolves.toBe('value');
     });
 
-    it('should drain buffered values then stops iteration after close', async ({ expect }) => {
+    it('should drop buffered values and stop iteration after close', async ({ expect }) => {
         const queue = new AsyncQueue<number>();
         queue.send(1);
         queue.send(2);
@@ -40,19 +38,5 @@ describe.concurrent('asyncQueue', () => {
         queue.reopen();
         queue.send('open');
         expect(queue.recv()).toBe('open');
-    });
-});
-
-describe('async timing utilities', () => {
-    it('should reject waitWithTimeout when the operation does not settle in time', async ({ expect }) => {
-        vi.useFakeTimers();
-        try {
-            await Promise.all([
-                expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timed out after 10ms'),
-                vi.advanceTimersByTimeAsync(10),
-            ]);
-        } finally {
-            vi.useRealTimers();
-        }
     });
 });

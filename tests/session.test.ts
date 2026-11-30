@@ -1,4 +1,5 @@
 import {
+    afterEach,
     describe,
     it,
     vi,
@@ -14,36 +15,11 @@ import type { WsIoEncodedPacketData } from '../src/core/packet/codecs';
 import { wsIoPacketMsgpackCodec } from '../src/core/packet/codecs/msgpack';
 import { WsIoClientSession } from '../src/session';
 
-class FakeWebSocket {
-    readonly sent: unknown[] = [];
-
-    readonly close = vi.fn(() => {
-        if (this.autoClose) this.emitClose();
-    });
-
-    readonly send = vi.fn((data: unknown) => {
-        this.sent.push(data);
-    });
-
-    autoClose = true;
-    readyState = 0;
-    onclose: ((event: CloseEvent) => unknown) | null = null;
-    onmessage: ((event: MessageEvent) => unknown) | null = null;
-    onopen: ((event: Event) => unknown) | null = null;
-
-    emitClose() {
-        this.onclose?.({} as CloseEvent);
-    }
-
-    emitMessage(data: WsIoEncodedPacketData) {
-        this.onmessage?.({ data } as MessageEvent);
-    }
-
-    emitOpen() {
-        this.readyState = 1;
-        this.onopen?.({} as Event);
-    }
-}
+import {
+    FakeWebSocket,
+    flushMicrotasks,
+    waitFor,
+} from './_helpers/websocket';
 
 function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
     return {
@@ -80,22 +56,10 @@ function createSession(config: Partial<ResolvedWsIoClientConfig> = {}) {
     };
 }
 
-async function flushMicrotasks() {
-    await Promise.resolve();
-    await Promise.resolve();
-}
-
-async function waitFor(predicate: () => boolean) {
-    for (let index = 0; index < 50; index++) {
-        if (predicate()) return;
-        await new Promise<void>((resolve) => void setTimeout(resolve, 0));
-    }
-
-    throw new Error('Timed out waiting for condition');
-}
-
 // Keep lifecycle tests sequential: mock clearing and the console spy are shared.
 describe('wsIoClientSession', () => {
+    afterEach(() => FakeWebSocket.reset());
+
     it.for([
         0,
         '',
@@ -381,7 +345,6 @@ describe('wsIoClientSession', () => {
             expect(errorSpy).toHaveBeenCalledWith('ws.io client session ready handler failed', error);
             expect(session.isReady).toBe(true);
         } finally {
-            errorSpy.mockRestore();
             session._close();
             await session._cleanup();
         }
