@@ -61,9 +61,9 @@ function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
         },
         _disconnect: vi.fn(async () => {}),
         _eventHandlers: {},
-        _invokeSessionCloseHandlers: vi.fn(),
-        _invokeSessionReadyHandlers: vi.fn(),
-        _wakeSendEventDataPromise: vi.fn(),
+        _invokeSessionCloseHandlers: vi.fn(() => {}),
+        _invokeSessionReadyHandlers: vi.fn(() => {}),
+        _wakeSendEventDataPromise: vi.fn(() => {}),
     } as unknown as WsIoClientRuntime;
 }
 
@@ -96,7 +96,7 @@ async function waitFor(predicate: () => boolean) {
 describe('wsIoClientSession', () => {
     it('should perform init to ready handshake and wakes buffered emit flushing', async ({ expect }) => {
         const initHandler = vi.fn(() => ['client-init']);
-        const onSessionReadyHandler = vi.fn();
+        const onSessionReadyHandler = vi.fn(() => {});
         const {
             runtime,
             session,
@@ -293,42 +293,39 @@ describe('wsIoClientSession', () => {
         'local',
         'remote',
         'disconnect',
-    ] as const)(
-        'should stop queued event dispatch immediately on %s close',
-        async (kind, { expect }) => {
-            const {
-                runtime,
-                session,
-                ws,
-            } = createSession();
+    ] as const)('should stop queued event dispatch immediately on %s close', async (kind, { expect }) => {
+        const {
+            runtime,
+            session,
+            ws,
+        } = createSession();
 
-            const handler = vi.fn();
-            runtime._eventHandlers.event = new Map([
-                [
-                    0,
-                    handler,
-                ],
-            ]);
+        const handler = vi.fn(() => {});
+        runtime._eventHandlers.event = new Map([
+            [
+                0,
+                handler,
+            ],
+        ]);
 
-            ws.emitOpen();
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
-            await flushMicrotasks();
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
-            await flushMicrotasks();
-            ws.autoClose = false;
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newEvent('event')));
-            ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newEvent('event')));
+        ws.emitOpen();
+        ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newInit()));
+        await flushMicrotasks();
+        ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+        await flushMicrotasks();
+        ws.autoClose = false;
+        ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newEvent('event')));
+        ws.emitMessage(wsIoPacketMsgpackCodec.encode(WsIoPacket.newEvent('event')));
 
-            if (kind === 'local') session._close();
-            else if (kind === 'remote') ws.emitClose();
-            else ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Disconnect }));
+        if (kind === 'local') session._close();
+        else if (kind === 'remote') ws.emitClose();
+        else ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Disconnect }));
 
-            expect(session.isReady).toBe(false);
-            await session._cleanup();
-            expect(handler).not.toHaveBeenCalled();
-            if (kind === 'disconnect') expect(runtime._disconnect).toHaveBeenCalledOnce();
-        },
-    );
+        expect(session.isReady).toBe(false);
+        await session._cleanup();
+        expect(handler).not.toHaveBeenCalled();
+        expect(runtime._disconnect).toHaveBeenCalledTimes(kind === 'disconnect' ? 1 : 0);
+    });
 
     it('should report ready handler failures without closing the session', async ({ expect }) => {
         const error = new Error('ready hook failed');

@@ -30,7 +30,7 @@ describe.concurrent('wsIoClient public guards', () => {
     });
 
     it('should reject non-string event names', ({ expect }) => {
-        const client = new WsIoClient('ws://example.test') as any;
+        const client = new WsIoClient('ws://example.test');
 
         expect(() => client.emit(1)).toThrow('Event must be a string');
         expect(() => client.on(1, () => {})).toThrow('Event must be a string');
