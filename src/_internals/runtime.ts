@@ -19,6 +19,7 @@ import type { WsIoClientConfig } from '../types/config';
 
 import { AsyncQueue } from './async-queue';
 import type { ResolvedWsIoClientConfig } from './config';
+import { invokeAndWait } from './timing';
 
 // Handlers are stored untyped; callers narrow arguments through the client's events map
 export type EventHandler = (...args: never[]) => unknown;
@@ -35,13 +36,12 @@ export class WsIoClientRuntime<
     readonly #connectUrl: URL;
     readonly #operateLock = new Mutex();
     readonly #sendEventDataQueue = new AsyncQueue<WsIoEncodedPacketData>();
-    readonly #sessionCloseHandlers = new Map<number, SessionHandler<ToServerEvents, ToClientEvents>>();
-    readonly #sessionReadyHandlers = new Map<number, SessionHandler<ToServerEvents, ToClientEvents>>();
+    #sessionCloseHandlers?: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>;
+    #sessionReadyHandlers?: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>;
     #cancelController?: AbortController;
     #connectionLoopPromise?: Promise<void>;
     #nextEventHandlerId = 0;
     #nextSessionHandlerId = 0;
-    #running = false;
     #sendEventDataPromise?: Promise<void>;
     #session?: WsIoClientSession<ToServerEvents, ToClientEvents>;
 
@@ -58,23 +58,22 @@ export class WsIoClientRuntime<
         config?: WsIoClientConfig<ToServerEvents, ToClientEvents>,
     ) {
         url = resolveWebSocketUrl(url);
-        this._config = defu(
-            config,
-            {
-                connectTimeout: 10 * 1000,
-                disconnectTimeout: 5 * 1000,
-                initHandlerTimeout: 3 * 1000,
-                initPacketTimeout: 5 * 1000,
-                onSessionCloseHandlerTimeout: 2 * 1000,
-                // Matches the ws.io-rs server's default incoming message and frame limit
-                maxOutgoingMessageSize: 4 * 1024 * 1024,
-                packetCodec: wsIoPacketMsgpackCodec,
-                pingInterval: 25 * 1000,
-                readyPacketTimeout: 5 * 1000,
-                reconnectDelay: 1 * 1000,
-                requestPath: '/ws.io',
-            } satisfies ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>,
-        );
+        const defaults = {
+            connectTimeout: 10 * 1000,
+            disconnectTimeout: 5 * 1000,
+            initHandlerTimeout: 3 * 1000,
+            initPacketTimeout: 5 * 1000,
+            onSessionCloseHandlerTimeout: 2 * 1000,
+            // Matches the ws.io-rs server's default incoming message and frame limit
+            maxOutgoingMessageSize: 4 * 1024 * 1024,
+            packetCodec: wsIoPacketMsgpackCodec,
+            pingInterval: 25 * 1000,
+            readyPacketTimeout: 5 * 1000,
+            reconnectDelay: 1 * 1000,
+            requestPath: '/ws.io',
+        } satisfies ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>;
+
+        this._config = config === undefined ? defaults : defu(config, defaults);
 
         validateConfig(this._config);
 
@@ -96,9 +95,7 @@ export class WsIoClientRuntime<
     }
 
     #invokeSessionHandler(handler: SessionHandler<ToServerEvents, ToClientEvents>, kind: 'close' | 'ready') {
-        (async () => await handler(this._client))().catch(
-            (error: unknown) => console.error(`ws.io client session ${kind} listener failed`, error),
-        );
+        invokeSessionCallback(() => handler(this._client), `ws.io client session ${kind} listener failed`);
     }
 
     #invokeSessionHandlers(
@@ -131,15 +128,15 @@ export class WsIoClientRuntime<
 
     async _connect() {
         await this.#operateLock.withLock(() => {
-            if (this.#running) return;
-            this.#cancelController = new AbortController();
-            this.#running = true;
+            if (this.#cancelController) return;
+            const controller = new AbortController();
+            this.#cancelController = controller;
             this._isReconnect = false;
 
             this.#connectionLoopPromise = (async () => {
                 // Owned by this connect() so a later connect() starts without backoff
                 let failures = 0;
-                while (this.#running) {
+                while (this.#cancelController) {
                     try {
                         if (await this.#runConnection()) {
                             failures = 0;
@@ -151,10 +148,10 @@ export class WsIoClientRuntime<
                         failures++;
                     }
 
-                    if (this.#running) {
+                    if (this.#cancelController) {
                         await delay(
                             getReconnectDelay(this._config.reconnectDelay, this._config.maxReconnectDelay, failures),
-                            this.#cancelController!.signal,
+                            controller.signal,
                         );
                     }
                 }
@@ -163,9 +160,8 @@ export class WsIoClientRuntime<
             this.#sendEventDataQueue.reopen();
             this.#sendEventDataPromise = (async () => {
                 for await (const data of this.#sendEventDataQueue) {
-                    // Checking #running before every wait means a disconnect that fired before the wake was
-                    // registered still ends the loop
-                    while (this.#running) {
+                    // A disconnect may have fired before this packet registered a wake.
+                    while (this.#cancelController) {
                         try {
                             if (this.#session?._emitEventData(data)) break;
                         } catch {
@@ -186,9 +182,10 @@ export class WsIoClientRuntime<
 
     async _disconnect() {
         await this.#operateLock.withLock(async () => {
-            if (!this.#running) return;
-            this.#running = false;
-            this.#cancelController?.abort();
+            if (!this.#cancelController) return;
+            const controller = this.#cancelController;
+            this.#cancelController = undefined;
+            controller.abort();
             this.#session?._close();
 
             this.#sendEventDataQueue.closeAndClear();
@@ -200,7 +197,7 @@ export class WsIoClientRuntime<
     }
 
     _emit(event: string, params?: unknown[]) {
-        if (!this.#running) throw new Error('Cannot emit while the client is not connected');
+        if (!this.#cancelController) throw new Error('Cannot emit while the client is not connected');
         const { packetCodec } = this._config;
         const data = packetCodec.encode(WsIoPacket.newEvent(event, params ? packetCodec.encodeData(params) : undefined));
         if (data.byteLength > this._config.maxOutgoingMessageSize) {
@@ -213,17 +210,19 @@ export class WsIoClientRuntime<
     }
 
     _invokeSessionCloseHandlers() {
-        this.#invokeSessionHandlers(this.#sessionCloseHandlers, 'close');
+        if (this.#sessionCloseHandlers) this.#invokeSessionHandlers(this.#sessionCloseHandlers, 'close');
     }
 
     _invokeSessionReadyHandlers(session: WsIoClientSession<ToServerEvents, ToClientEvents>) {
         // An immediate listener registered by the hook already runs during registration.
-        const handlerIds = [...this.#sessionReadyHandlers.keys()];
-        (async () => await this._config.onSessionReadyHandler?.(session, { isReconnect: this._isReconnect }))().catch(
-            (error: unknown) => console.error('ws.io client session ready handler failed', error),
+        const handlers = this.#sessionReadyHandlers;
+        const handlerIds = handlers && [...handlers.keys()];
+        invokeSessionCallback(
+            () => this._config.onSessionReadyHandler?.(session, { isReconnect: this._isReconnect }),
+            'ws.io client session ready handler failed',
         );
 
-        this.#invokeSessionHandlers(this.#sessionReadyHandlers, 'ready', handlerIds);
+        if (handlers) this.#invokeSessionHandlers(handlers, 'ready', handlerIds);
     }
 
     _on(event: string, callback: EventHandler) {
@@ -247,11 +246,11 @@ export class WsIoClientRuntime<
     }
 
     _onSessionClose(handler: SessionHandler<ToServerEvents, ToClientEvents>) {
-        return this.#addSessionHandler(this.#sessionCloseHandlers, handler);
+        return this.#addSessionHandler(this.#sessionCloseHandlers ??= new Map<number, typeof handler>(), handler);
     }
 
     _onSessionReady(handler: SessionHandler<ToServerEvents, ToClientEvents>, immediate = false) {
-        const removeHandler = this.#addSessionHandler(this.#sessionReadyHandlers, handler);
+        const removeHandler = this.#addSessionHandler(this.#sessionReadyHandlers ??= new Map<number, typeof handler>(), handler);
         if (immediate && this._isSessionReady) this.#invokeSessionHandler(handler, 'ready');
         return removeHandler;
     }
@@ -262,6 +261,10 @@ function getReconnectDelay(base: number, max: number | undefined, failures: numb
     // Capping the exponent keeps a zero base from becoming 0 × Infinity = NaN after many failures
     const upper = Math.min(base * 2 ** Math.min(Math.max(failures - 1, 0), 31), max);
     return base + Math.random() * (upper - base);
+}
+
+function invokeSessionCallback(invoke: () => Promisable<void>, errorMessage: string) {
+    invokeAndWait(invoke).catch((error: unknown) => console.error(errorMessage, error));
 }
 
 function resolvePath(path: string) {

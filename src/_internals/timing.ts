@@ -1,22 +1,10 @@
 import type { Promisable } from 'type-fest';
 
-// Removes its abort listener once `promise` settles, so a long-lived signal does not keep a reaction per call
-export async function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T | undefined> {
-    if (signal.aborted) return undefined;
-    let onAbort: (() => void) | undefined;
-    const aborted = new Promise<undefined>((resolve) => {
-        onAbort = () => resolve(undefined);
-        signal.addEventListener('abort', onAbort, { once: true });
-    });
-
-    try {
-        return await Promise.race([
-            promise,
-            aborted,
-        ]);
-    } finally {
-        if (onAbort) signal.removeEventListener('abort', onAbort);
-    }
+export async function invokeAndWait<T>(invoke: (() => Promisable<T>) | undefined) {
+    const task = invoke!();
+    // eslint-disable-next-line no-useless-assignment -- Release the callback's captured values before awaiting.
+    invoke = undefined;
+    return await task;
 }
 
 // Resolves to undefined once `signal` aborts, so an abandoned wait does not keep its timer pending

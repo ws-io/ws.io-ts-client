@@ -2,6 +2,7 @@ import type { Promisable } from 'type-fest';
 
 import { WsIoClientRuntime } from './_internals/runtime';
 import type { SessionHandler } from './_internals/runtime';
+import { invokeAndWait } from './_internals/timing';
 import type {
     DefaultEventsMap,
     EventsMap,
@@ -63,7 +64,8 @@ export class WsIoClient<
         options?: { immediate?: boolean },
     ) {
         return this.#runtime._onSessionReady(
-            async () => await handler(this, { isReconnect: this.#runtime._isReconnect }),
+            // eslint-disable-next-line kikiutils/promise-function-async -- Another async frame would keep the client reachable.
+            () => invokeAndWait(() => handler(this, { isReconnect: this.#runtime._isReconnect })),
             options?.immediate,
         );
     }

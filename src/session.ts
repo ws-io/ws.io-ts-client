@@ -1,10 +1,7 @@
 import { AsyncQueue } from './_internals/async-queue';
 import { assertEncodedPacketData } from './_internals/packet-data';
 import type { WsIoClientRuntime } from './_internals/runtime';
-import {
-    raceAbort,
-    waitWithTimeout,
-} from './_internals/timing';
+import { waitWithTimeout } from './_internals/timing';
 import {
     WsIoPacket,
     WsIoPacketType,
@@ -43,6 +40,7 @@ export class WsIoClientSession<
     #phaseTimer?: ReturnType<typeof setTimeout>;
     #pingIntervalTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
+    #cancelEventDispatch?: () => void;
     #resolveClose?: (event?: CloseEvent) => void;
     #status = SessionStatus.Created;
 
@@ -106,23 +104,15 @@ export class WsIoClientSession<
 
         // Wire data is untrusted; the events map only describes the expected shape
         const args = data as never[];
-        const handlersPromise = Promise.all(
-            Array.from(
-                handlers.values(),
-                async (handler) => {
-                    try {
-                        await Promise.resolve().then(() => {
-                            if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
-                            return handler(...args);
-                        });
-                    } catch {
-                        // Let other listeners and later packets continue after a listener fails.
-                    }
-                },
-            ),
-        );
+        const pending: Array<Promise<void>> = [];
+        for (const handler of handlers.values()) {
+            pending.push(settleEventHandler(() => {
+                if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
+                return handler(...args);
+            }));
+        }
 
-        await raceAbort(handlersPromise, this.#eventDispatchAbortController.signal);
+        await this.#waitForEventHandlers(Promise.all(pending));
     }
 
     #finishClose(event?: CloseEvent) {
@@ -138,26 +128,21 @@ export class WsIoClientSession<
         this.#resolveClose = undefined;
     }
 
-    #handleDisconnectPacket() {
-        this._close();
-        this.#runtime._disconnect().catch((error: unknown) => console.error('ws.io client disconnect failed', error));
-    }
-
-    #handleEventPacket(packet: WsIoPacket) {
-        // Custom codecs may skip the key validation the built-in ones do
-        if (!packet.key) throw new Error('Event packet missing key');
-        this.#eventQueue.send(packet);
-    }
-
     async #handleIncomingPacket(data: unknown) {
         // Pass the original buffer through so custom codecs receive what the socket delivered
         assertEncodedPacketData(data);
         const packet = this.#runtime._config.packetCodec.decode(data);
         switch (packet.type) {
-            case WsIoPacketType.Disconnect: return this.#handleDisconnectPacket();
+            case WsIoPacketType.Disconnect:
+                this._close();
+                this.#runtime._disconnect().catch((error: unknown) => console.error('ws.io client disconnect failed', error));
+                return;
             case WsIoPacketType.Event:
                 if (!this.isReady) return;
-                return this.#handleEventPacket(packet);
+                // Custom codecs may skip the key validation the built-in ones do.
+                if (!packet.key) throw new Error('Event packet missing key');
+                this.#eventQueue.send(packet);
+                return;
             case WsIoPacketType.Init: return await this.#handleInitPacket(packet.data);
             case WsIoPacketType.Ready: return this.#handleReadyPacket();
         }
@@ -187,7 +172,8 @@ export class WsIoClientSession<
         this.#transition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
 
         this.#startHandshakeTimeout(this.#runtime._config.readyPacketTimeout);
-        this.#sendPacket(WsIoPacket.newInit(encodedResponseData));
+        const packet = WsIoPacket.newInit(encodedResponseData);
+        this.#ws.send(toWsIoWebSocketData(this.#runtime._config.packetCodec.encode(packet)));
     }
 
     #handleReadyPacket() {
@@ -213,10 +199,6 @@ export class WsIoClientSession<
         }
     }
 
-    #sendPacket(packet: WsIoPacket) {
-        this.#ws.send(toWsIoWebSocketData(this.#runtime._config.packetCodec.encode(packet)));
-    }
-
     #startHandshakeTimeout(timeout: number) {
         clearTimeout(this.#phaseTimer);
         this.#phaseTimer = setTimeout(() => this._close(), timeout);
@@ -226,12 +208,30 @@ export class WsIoClientSession<
         clearTimeout(this.#phaseTimer);
         clearInterval(this.#pingIntervalTimer);
         this.#eventDispatchAbortController.abort();
+        this.#cancelEventDispatch?.();
         this.#eventQueue.closeAndClear();
     }
 
     #transition(from: SessionStatus, to: SessionStatus) {
         if (this.#status !== from) throw new Error(`Invalid transition from ${SessionStatus[this.#status]} to ${SessionStatus[to]}`);
         this.#status = to;
+    }
+
+    async #waitForEventHandlers(handlers: Promise<void[]>) {
+        if (this.#eventDispatchAbortController.signal.aborted) return;
+        // Dispatch is serial, so only one packet can be waiting for its listeners.
+        const cancelled = new Promise<void>((resolve) => {
+            this.#cancelEventDispatch = resolve;
+        });
+
+        try {
+            return await Promise.race([
+                handlers,
+                cancelled,
+            ]);
+        } finally {
+            this.#cancelEventDispatch = undefined;
+        }
     }
 
     get _reachedReady() {
@@ -253,10 +253,9 @@ export class WsIoClientSession<
             );
         } catch {
             // Ignore cleanup hook failures so runtime shutdown/reconnect can make progress.
-        } finally {
-            this.#status = SessionStatus.Closed;
         }
 
+        this.#status = SessionStatus.Closed;
         this.#runtime._invokeSessionCloseHandlers();
     }
 
@@ -284,6 +283,17 @@ export class WsIoClientSession<
 
     get isReady() {
         return this.#status === SessionStatus.Ready;
+    }
+}
+
+async function settleEventHandler(invoke: (() => unknown) | undefined) {
+    try {
+        const task = Promise.resolve().then(invoke);
+        // Release the session and arguments even if the listener never settles.
+        invoke = undefined;
+        await task;
+    } catch {
+        // Let other listeners and later packets continue after a listener fails.
     }
 }
 
