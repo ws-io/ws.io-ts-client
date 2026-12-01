@@ -7,7 +7,7 @@ export async function invokeAndWait<T>(invoke: (() => Promisable<T>) | undefined
     return await task;
 }
 
-// Resolves to undefined once `signal` aborts, so an abandoned wait does not keep its timer pending
+// Aborting resolves a pending wait with undefined. A timeout rejects it.
 export async function waitWithTimeout<T>(
     timeoutMs: number,
     value: Promisable<T>,

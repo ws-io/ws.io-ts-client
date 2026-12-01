@@ -21,7 +21,7 @@ import { AsyncQueue } from './async-queue';
 import type { ResolvedWsIoClientConfig } from './config';
 import { invokeAndWait } from './timing';
 
-// Handlers are stored untyped; callers narrow arguments through the client's events map
+// The shared listener map erases each event's argument types after registration.
 export type EventHandler = (...args: never[]) => unknown;
 
 export type SessionHandler<
@@ -48,8 +48,7 @@ export class WsIoClientRuntime<
     readonly _client: WsIoClient<ToServerEvents, ToClientEvents>;
     readonly _config: Readonly<ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>>;
     readonly _eventHandlers = new Map<string, Map<number, EventHandler>>();
-    // Whether an earlier session of the current connect() reached ready
-    _isReconnect = false;
+    _hasPriorReadySession = false;
     _wakeSendEventDataPromise?: () => void;
 
     constructor(
@@ -131,26 +130,25 @@ export class WsIoClientRuntime<
             if (this.#cancelController) return;
             const controller = new AbortController();
             this.#cancelController = controller;
-            this._isReconnect = false;
+            this._hasPriorReadySession = false;
 
             this.#connectionLoopPromise = (async () => {
-                // Owned by this connect() so a later connect() starts without backoff
-                let failures = 0;
+                let consecutiveFailures = 0;
                 while (this.#cancelController) {
                     try {
                         if (await this.#runConnection()) {
-                            failures = 0;
-                            this._isReconnect = true;
+                            consecutiveFailures = 0;
+                            this._hasPriorReadySession = true;
                         } else {
-                            failures++;
+                            consecutiveFailures++;
                         }
                     } catch {
-                        failures++;
+                        consecutiveFailures++;
                     }
 
                     if (this.#cancelController) {
                         await delay(
-                            getReconnectDelay(this._config.reconnectDelay, this._config.maxReconnectDelay, failures),
+                            getReconnectDelay(this._config.reconnectDelay, this._config.maxReconnectDelay, consecutiveFailures),
                             controller.signal,
                         );
                     }
@@ -160,15 +158,15 @@ export class WsIoClientRuntime<
             this.#sendEventDataQueue.reopen();
             this.#sendEventDataPromise = (async () => {
                 for await (const data of this.#sendEventDataQueue) {
-                    // A disconnect may have fired before this packet registered a wake.
+                    // Disconnect can wake the sender before it starts waiting on this packet.
                     while (this.#cancelController) {
                         try {
                             if (this.#session?._emitEventData(data)) break;
                         } catch {
-                            // The session is not ready; keep the packet and retry on the next wake.
+                            // Retry the same packet when the next session is ready.
                         }
 
-                        // Registered in the same tick as the failed attempt, so a ready wake cannot slip between them
+                        // Register before yielding so a ready notification cannot be missed.
                         await new Promise<void>((resolve) => {
                             this._wakeSendEventDataPromise = resolve;
                         });
@@ -218,7 +216,7 @@ export class WsIoClientRuntime<
         const handlers = this.#sessionReadyHandlers;
         const handlerIds = handlers && [...handlers.keys()];
         invokeSessionCallback(
-            () => this._config.onSessionReadyHandler?.(session, { isReconnect: this._isReconnect }),
+            () => this._config.onSessionReadyHandler?.(session, { isReconnect: this._hasPriorReadySession }),
             'ws.io client session ready handler failed',
         );
 
@@ -235,7 +233,7 @@ export class WsIoClientRuntime<
         const handlerId = this.#nextEventHandlerId++;
         handlers.set(handlerId, callback);
         return () => {
-            // Look up again: off(event) may have replaced the map since registration
+            // off(event) may have removed the original map since registration.
             const currentHandlers = this._eventHandlers.get(event);
             if (currentHandlers?.delete(handlerId) && !currentHandlers.size) this._eventHandlers.delete(event);
         };
@@ -276,8 +274,6 @@ function resolvePath(path: string) {
     return `/${segments.join('/')}`;
 }
 
-// Mirrors the browser WebSocket constructor: relative URLs resolve against the page and http(s) maps to ws(s).
-// Always copies, so a caller-owned URL is not rewritten.
 function resolveWebSocketUrl(url: string | URL) {
     const resolved = new URL(url, globalThis.document?.baseURI ?? globalThis.location?.href);
     switch (resolved.protocol) {
@@ -327,6 +323,5 @@ function validateConfig(
         throw new RangeError('maxOutgoingMessageSize must be a positive safe integer');
     }
 
-    // A zero interval would send heartbeats in a tight loop
     if (config.pingInterval === 0) throw new RangeError('pingInterval must be greater than 0');
 }

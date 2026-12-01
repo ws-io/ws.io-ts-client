@@ -15,7 +15,7 @@ import type {
 
 type WsIoWebSocketData = ArrayBuffer | ArrayBufferView<ArrayBuffer>;
 
-// Equals WebSocket.OPEN; a literal so environments whose WebSocket lacks the static constants still work
+// Some WebSocket implementations omit the static OPEN constant.
 const webSocketOpenState = 1;
 
 enum SessionStatus {
@@ -102,7 +102,6 @@ export class WsIoClientSession<
         const data = packet.data ? this.#runtime._config.packetCodec.decodeData(packet.data) ?? [] : [];
         if (!Array.isArray(data)) throw new TypeError('Invalid event data: expected array');
 
-        // Wire data is untrusted; the events map only describes the expected shape
         const args = data as never[];
         const pending: Array<Promise<void>> = [];
         for (const handler of handlers.values()) {
@@ -129,7 +128,6 @@ export class WsIoClientSession<
     }
 
     async #handleIncomingPacket(data: unknown) {
-        // Pass the original buffer through so custom codecs receive what the socket delivered
         assertEncodedPacketData(data);
         const packet = this.#runtime._config.packetCodec.decode(data);
         switch (packet.type) {
@@ -271,7 +269,7 @@ export class WsIoClientSession<
 
     _emitEventData(data: WsIoEncodedPacketData) {
         if (!this.isReady) throw new Error(`Cannot emit event data in invalid status: ${SessionStatus[this.#status]}`);
-        // send() silently drops data once closing starts; throwing keeps the packet for the next session
+        // WebSocket.send() silently drops data once closing starts.
         if (this.#ws.readyState !== webSocketOpenState) throw new Error('WebSocket is not open');
         this.#ws.send(toWsIoWebSocketData(data));
         return true;

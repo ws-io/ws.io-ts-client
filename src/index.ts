@@ -65,7 +65,7 @@ export class WsIoClient<
     ) {
         return this.#runtime._onSessionReady(
             // eslint-disable-next-line kikiutils/promise-function-async -- Another async frame would keep the client reachable.
-            () => invokeAndWait(() => handler(this, { isReconnect: this.#runtime._isReconnect })),
+            () => invokeAndWait(() => handler(this, { isReconnect: this.#runtime._hasPriorReadySession })),
             options?.immediate,
         );
     }
