@@ -6,7 +6,6 @@ export interface DefaultEventsMap {
 }
 
 export interface WsIoSessionReadyInfo {
-    // True once an earlier session of the same connect() call reached ready; disconnect() then connect() starts over,
-    // matching socket.io's reconnect event and SignalR's onreconnected
+    /** True when an earlier session of the same connect() call reached ready. */
     readonly isReconnect: boolean;
 }

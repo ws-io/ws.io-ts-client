@@ -6,7 +6,7 @@
 [![codecov][codecov-src]][codecov-href]
 [![License][license-src]][license-href]
 
-Event-based WebSocket client for [ws.io-rs](https://github.com/ws-io/ws.io-rs) servers with automatic reconnection and buffered emits. ESM only and built on the global `WebSocket`, so it runs on Node.js, Bun, and browsers; packet transformers are not supported, so the server namespace must keep the default no-op transformer.
+Event-based WebSocket client for [ws.io-rs](https://github.com/ws-io/ws.io-rs) servers with automatic reconnection and buffered emits. This ESM package uses the global `WebSocket` on Node.js, Bun, and browsers. Configure the server namespace with the same codec as the client and the default no-op transformer.
 
 - [✨ Release Notes](./CHANGELOG.md)
 
@@ -22,39 +22,10 @@ pnpm add ws.io-client
 | --- | --- |
 | `cbor-x` | CBOR codec from `ws.io-client/core/packet/codecs/cbor` (MessagePack is the default) |
 
-## Rust event interoperability
+## Links
 
-Use the same codec on both ends. For `emit(event, ...args)`, the outer array holds the argument list. Zero arguments omit the payload. In Rust, wrap a single argument in a one-element tuple, including when the argument is itself an array.
-
-| TypeScript call | Rust handler payload type `D` | Rust `emit` data for the same arguments |
-| --- | --- | --- |
-| `client.emit('ping')` | `()` | `None::<&()>` |
-| `client.emit('count', 42)` | `(u32,)` | `Some(&(42_u32,))` |
-| `client.emit('resize', 80, 24)` | `(u32, u32)` | `Some(&(80_u32, 24_u32))` |
-| `client.emit('ids', [1, 2])` | `(Vec<u32>,)` | `Some(&(vec![1_u32, 2],))` |
-| `client.emit('update', null)` | `(Option<String>,)` | `Some(&(None::<String>,))` |
-
-### Values in both codecs
-
-- Send `bigint` from TypeScript for Rust `i64` or `u64` fields. For a `(u64,)` handler, use `client.emit('time', BigInt(Date.now()))`. A current millisecond timestamp sent as a JS `number` encodes as a float, which Rust integer fields reject.
-- Type incoming Rust `i64` and `u64` fields as `number | bigint` in TypeScript. Rust uses compact integer encodings, so `42_u64` arrives as `42` and `4_294_967_296_u64` as `4294967296n`. Use `BigInt(value)` when the handler needs a consistent integer type.
-- Use string keys for maps sent from Rust. Integer keys become JavaScript string keys (e.g. `7` becomes `"7"`). Tuple keys fail to decode and close the session if the event has a listener. For tuple keys, send an array of key-value pairs.
-
-### MessagePack values
-
-- An explicit `undefined` encodes as `nil` and decodes as `null` in JavaScript, including in arrays and object fields. `emit('update', undefined)` sends one argument.
-
-## Stopping automatic reconnection
-
-Session cleanup waits for the configured `onSessionCloseHandler`. Awaiting or returning `session.client.disconnect()` inside that hook makes shutdown wait until `onSessionCloseHandlerTimeout` expires.
-
-To stop reconnecting when a session closes, use a `client.onSessionClose` listener. It runs after the cleanup hook completes or times out, and shutdown can finish while the listener awaits `disconnect()`.
-
-```ts
-client.onSessionClose(async (client) => {
-    if (shouldStopReconnecting()) await client.disconnect();
-});
-```
+- [Client configuration and lifecycle hooks](./src/types/config.ts)
+- [Rust event interoperability](./docs/rust-interoperability.md)
 
 ## License
 
