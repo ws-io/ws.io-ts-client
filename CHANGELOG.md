@@ -1,5 +1,80 @@
 # Changelog
 
+## v1.0.0
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v0.7.0...v1.0.0)
+
+### 🚀 Enhancements
+
+- Add jittered reconnect backoff ([a42e0a2](https://github.com/ws-io/ws.io-ts-client/commit/a42e0a2))
+- ⚠️  Harden runtime lifecycle, validate config, and return off functions from on ([97baacd](https://github.com/ws-io/ws.io-ts-client/commit/97baacd))
+- Accept http(s) and relative URLs like the browser WebSocket constructor ([32c1a6c](https://github.com/ws-io/ws.io-ts-client/commit/32c1a6c))
+- Tell session ready handlers whether the session is a reconnect ([1f919ed](https://github.com/ws-io/ws.io-ts-client/commit/1f919ed))
+
+### 🔥 Performance
+
+- **async-queue:** Buffer values in fixed-size chunks ([d350421](https://github.com/ws-io/ws.io-ts-client/commit/d350421))
+- **client:** Release listener and session references sooner ([bbd62ad](https://github.com/ws-io/ws.io-ts-client/commit/bbd62ad))
+
+### 🩹 Fixes
+
+- Type parsed JSON and exports callback without any in scripts ([eb7fc35](https://github.com/ws-io/ws.io-ts-client/commit/eb7fc35))
+- **types:** Restrict client event keys to strings ([ae8fbbb](https://github.com/ws-io/ws.io-ts-client/commit/ae8fbbb))
+- **session:** Reconnect when the WebSocket close handshake stalls ([94efc4d](https://github.com/ws-io/ws.io-ts-client/commit/94efc4d))
+- **session:** Snapshot ready listeners before invoking the ready hook ([021804d](https://github.com/ws-io/ws.io-ts-client/commit/021804d))
+- **client:** Reject WebSocket URL fragments at construction ([af9e964](https://github.com/ws-io/ws.io-ts-client/commit/af9e964))
+- **msgpack:** ⚠️  Encode explicit undefined values as nil ([300b0f0](https://github.com/ws-io/ws.io-ts-client/commit/300b0f0))
+- **client:** Cancel pending init on close and handle browser URLs and buffers correctly ([df3925a](https://github.com/ws-io/ws.io-ts-client/commit/df3925a))
+- **client:** ⚠️  Lower default maxOutgoingMessageSize to 4 MiB ([2029abd](https://github.com/ws-io/ws.io-ts-client/commit/2029abd))
+
+### 💅 Refactors
+
+- **packet:** ⚠️  Validate decoded packets from unknown input ([cb8716f](https://github.com/ws-io/ws.io-ts-client/commit/cb8716f))
+- **types:** ⚠️  Replace any in event maps and handlers with sound types ([17365ca](https://github.com/ws-io/ws.io-ts-client/commit/17365ca))
+- Drop section comments and avoid an extra array per event dispatch ([39fa0b4](https://github.com/ws-io/ws.io-ts-client/commit/39fa0b4))
+- **session:** Move status transitions into the session ([b075c2e](https://github.com/ws-io/ws.io-ts-client/commit/b075c2e))
+- **packet:** Simplify packet construction and codec typings ([a6a9ddf](https://github.com/ws-io/ws.io-ts-client/commit/a6a9ddf))
+- **client:** Clarify reconnect state and session lifecycle comments ([b681cf9](https://github.com/ws-io/ws.io-ts-client/commit/b681cf9))
+- **build:** Clarify the package export subpath map ([ca36ef3](https://github.com/ws-io/ws.io-ts-client/commit/ca36ef3))
+
+### 📖 Documentation
+
+- Update README ([f926201](https://github.com/ws-io/ws.io-ts-client/commit/f926201))
+- Update README ([74ca8af](https://github.com/ws-io/ws.io-ts-client/commit/74ca8af))
+- Restructure README template ([225cd69](https://github.com/ws-io/ws.io-ts-client/commit/225cd69))
+- Drop codecov token from README badge template ([09df1e6](https://github.com/ws-io/ws.io-ts-client/commit/09df1e6))
+- Rewrite README from the package template ([9b658bc](https://github.com/ws-io/ws.io-ts-client/commit/9b658bc))
+- **client:** Explain how to stop reconnection after a session closes ([e605f32](https://github.com/ws-io/ws.io-ts-client/commit/e605f32))
+- **client:** Publish Rust interoperability guidance and clarify lifecycle hooks ([f6bebc5](https://github.com/ws-io/ws.io-ts-client/commit/f6bebc5))
+
+### 🏡 Chore
+
+- Forbid devDependency imports in published files ([8a236af](https://github.com/ws-io/ws.io-ts-client/commit/8a236af))
+- Upgrade deps ([3384831](https://github.com/ws-io/ws.io-ts-client/commit/3384831))
+- Remove MIGRATION docs ([60ff120](https://github.com/ws-io/ws.io-ts-client/commit/60ff120))
+- Upgrade deps ([f63aad5](https://github.com/ws-io/ws.io-ts-client/commit/f63aad5))
+
+### ✅ Tests
+
+- Restore spies and unstub envs and globals between tests ([f9b38cc](https://github.com/ws-io/ws.io-ts-client/commit/f9b38cc))
+- Satisfy lint rules for mocks, casts and conditional expects ([1104744](https://github.com/ws-io/ws.io-ts-client/commit/1104744))
+- Mirror the src layout and share websocket fakes ([4d9bdcc](https://github.com/ws-io/ws.io-ts-client/commit/4d9bdcc))
+- Parameterize input-only cases and cover connect concurrency and reconnect backoff ([84c1add](https://github.com/ws-io/ws.io-ts-client/commit/84c1add))
+- **packet:** Cover malformed tuples and cross-realm binary data ([e9a2af8](https://github.com/ws-io/ws.io-ts-client/commit/e9a2af8))
+- **client:** Synchronize session tests and cover lifecycle edge cases ([22cd1cc](https://github.com/ws-io/ws.io-ts-client/commit/22cd1cc))
+
+#### ⚠️ Breaking Changes
+
+- ⚠️  Harden runtime lifecycle, validate config, and return off functions from on ([97baacd](https://github.com/ws-io/ws.io-ts-client/commit/97baacd))
+- **msgpack:** ⚠️  Encode explicit undefined values as nil ([300b0f0](https://github.com/ws-io/ws.io-ts-client/commit/300b0f0))
+- **client:** ⚠️  Lower default maxOutgoingMessageSize to 4 MiB ([2029abd](https://github.com/ws-io/ws.io-ts-client/commit/2029abd))
+- **packet:** ⚠️  Validate decoded packets from unknown input ([cb8716f](https://github.com/ws-io/ws.io-ts-client/commit/cb8716f))
+- **types:** ⚠️  Replace any in event maps and handlers with sound types ([17365ca](https://github.com/ws-io/ws.io-ts-client/commit/17365ca))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v0.7.0
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v0.6.5...v0.7.0)
