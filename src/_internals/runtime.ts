@@ -66,8 +66,8 @@ export class WsIoClientRuntime<
                 initHandlerTimeout: 3 * 1000,
                 initPacketTimeout: 5 * 1000,
                 onSessionCloseHandlerTimeout: 2 * 1000,
-                // Browsers and Node send each message as one frame; matches the ws.io-rs server max_frame_size
-                maxOutgoingMessageSize: 8 * 1024 * 1024,
+                // Matches the ws.io-rs server's default incoming message and frame limit
+                maxOutgoingMessageSize: 4 * 1024 * 1024,
                 packetCodec: wsIoPacketMsgpackCodec,
                 pingInterval: 25 * 1000,
                 readyPacketTimeout: 5 * 1000,
