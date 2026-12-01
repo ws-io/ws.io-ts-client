@@ -21,40 +21,108 @@ describe.concurrent('wsIoPacket', () => {
         });
     });
 
-    it('should reject malformed inner packet shape at protocol boundary', ({ expect }) => {
-        expect(() => WsIoPacket.fromInner([
-            99 as WsIoPacketType,
-            null,
-            null,
-        ])).toThrow('Invalid packet type');
-
-        expect(() => WsIoPacket.fromInner([
-            WsIoPacketType.Event,
-            1 as never,
-            null,
-        ])).toThrow('Invalid packet key');
-
-        expect(() => WsIoPacket.fromInner([
-            WsIoPacketType.Event,
-            '',
-            null,
-        ])).toThrow('Event packet missing key');
-
-        expect(() => WsIoPacket.fromInner([
-            WsIoPacketType.Event,
-            'event',
-            'bad' as never,
-        ])).toThrow('Invalid packet data');
-
-        expect(() => WsIoPacket.fromInner([
-            WsIoPacketType.Event,
-            'event',
-            [
+    it.for([
+        {
+            error: 'Invalid packet: expected array',
+            input: {},
+            name: 'non-array packet',
+        },
+        {
+            error: 'Missing packet type',
+            input: [],
+            name: 'empty tuple',
+        },
+        {
+            error: 'Invalid packet type: 99',
+            input: [
+                99,
+                null,
+                null,
+            ],
+            name: 'unknown type',
+        },
+        {
+            error: 'Invalid packet type: "1"',
+            input: [
+                '1',
+                null,
+                null,
+            ],
+            name: 'string type',
+        },
+        {
+            error: 'Invalid packet key: 1',
+            input: [
+                WsIoPacketType.Event,
                 1,
-                2,
-                3,
-            ] as never,
-        ])).toThrow('Invalid packet data');
+                null,
+            ],
+            name: 'numeric key',
+        },
+        {
+            error: 'Invalid packet key: undefined',
+            input: [WsIoPacketType.Ready],
+            name: 'omitted key',
+        },
+        {
+            error: 'Event packet missing key',
+            input: [
+                WsIoPacketType.Event,
+                '',
+                null,
+            ],
+            name: 'empty event key',
+        },
+        {
+            error: 'Event packet missing key',
+            input: [
+                WsIoPacketType.Event,
+                null,
+                null,
+            ],
+            name: 'null event key',
+        },
+        {
+            error: 'Invalid packet data: undefined',
+            input: [
+                WsIoPacketType.Ready,
+                null,
+            ],
+            name: 'omitted data',
+        },
+        {
+            error: 'Invalid packet data: undefined',
+            input: [
+                WsIoPacketType.Ready,
+                null,
+                undefined,
+            ],
+            name: 'explicit undefined data',
+        },
+        {
+            error: 'Invalid packet data: "bad"',
+            input: [
+                WsIoPacketType.Event,
+                'event',
+                'bad',
+            ],
+            name: 'text data',
+        },
+        {
+            error: 'Invalid packet data: object',
+            input: [
+                WsIoPacketType.Event,
+                'event',
+                [
+                    1,
+                    2,
+                    3,
+                ],
+            ],
+            name: 'array data',
+        },
+    ])('should reject $name at the packet boundary', ({ error, input }, { expect }) => {
+        expect(() => WsIoPacket.fromInner(input)).toThrow(error);
     });
 
     it('should reject empty event keys when creating event packets', ({ expect }) => {
