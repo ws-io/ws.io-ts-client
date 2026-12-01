@@ -1,4 +1,6 @@
 import {
+    afterEach,
+    beforeEach,
     describe,
     it,
     vi,
@@ -7,15 +9,42 @@ import {
 import { waitWithTimeout } from '../../src/_internals/timing';
 
 describe('waitWithTimeout', () => {
-    it('should reject waitWithTimeout when the operation does not settle in time', async ({ expect }) => {
+    beforeEach(() => {
         vi.useFakeTimers();
-        try {
-            await Promise.all([
-                expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timed out after 10ms'),
-                vi.advanceTimersByTimeAsync(10),
-            ]);
-        } finally {
-            vi.useRealTimers();
-        }
+    });
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('should reject a pending operation at the deadline', async ({ expect }) => {
+        await Promise.all([
+            expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timed out after 10ms'),
+            vi.advanceTimersByTimeAsync(10),
+        ]);
+    });
+
+    it('should cancel the timeout when a rejected operation settles first', async ({ expect }) => {
+        const failure = new Error('operation failed');
+        await expect(waitWithTimeout(10, Promise.reject(failure))).rejects.toBe(failure);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('should resolve an already aborted wait without scheduling a timer', async ({ expect }) => {
+        const signal = AbortSignal.abort();
+        const wait = waitWithTimeout(10, new Promise(() => {}), signal);
+
+        expect(vi.getTimerCount()).toBe(0);
+        await expect(wait).resolves.toBeUndefined();
+    });
+
+    it('should cancel a pending timeout when the signal aborts', async ({ expect }) => {
+        const controller = new AbortController();
+        const wait = waitWithTimeout(10, new Promise(() => {}), controller.signal);
+
+        expect(vi.getTimerCount()).toBe(1);
+        controller.abort();
+        await expect(wait).resolves.toBeUndefined();
+        expect(vi.getTimerCount()).toBe(0);
     });
 });

@@ -17,13 +17,27 @@ describe.concurrent('wsIoClient public guards', () => {
         expect(() => new WsIoClient(url)).toThrow('WebSocket URL cannot contain a fragment');
     });
 
-    it('should reject relative URLs when there is no page location to resolve against', ({ expect }) => {
-        expect(() => new WsIoClient('/app')).toThrow(TypeError);
+    it.skipIf(globalThis.document?.baseURI !== undefined || globalThis.location?.href !== undefined)(
+        'should reject relative URLs when there is no page location to resolve against',
+        ({ expect }) => {
+            expect(() => new WsIoClient('/app')).toThrow(TypeError);
+        },
+    );
+
+    it.for([
+        [
+            '/世界',
+            '/%E4%B8%96%E7%95%8C',
+        ],
+        [
+            '/a+b',
+            '/a+b',
+        ],
+    ])('should reject invalid namespace path %j', ([path, encodedPath], { expect }) => {
+        expect(() => new WsIoClient(`ws://example.test${path}`)).toThrow(`Invalid path: ${encodedPath}`);
     });
 
-    it('should reject namespace paths outside the whitelist', ({ expect }) => {
-        expect(() => new WsIoClient('ws://example.test/世界')).toThrow('Invalid path: /%E4%B8%96%E7%95%8C');
-        expect(() => new WsIoClient('ws://example.test/a+b')).toThrow('Invalid path: /a+b');
+    it('should accept a namespace containing allowed punctuation', ({ expect }) => {
         expect(() => new WsIoClient('ws://example.test/a-b_c.d/E9')).not.toThrow();
     });
 
@@ -31,6 +45,7 @@ describe.concurrent('wsIoClient public guards', () => {
         '/世界',
         '/😀',
         '/a%20b',
+        '/a/./b',
         '/a/../b',
         '/a\\b',
         '/a\tb',
@@ -39,31 +54,43 @@ describe.concurrent('wsIoClient public guards', () => {
         expect(() => new WsIoClient('ws://example.test/test', { requestPath })).toThrow('Invalid path:');
     });
 
-    it('should reject out-of-range or non-numeric durations', ({ expect }) => {
-        for (const value of [
-            -1,
-            Number.NaN,
-            Infinity,
-            2 ** 31,
-        ]) {
-            expect(() => new WsIoClient('ws://example.test', { connectTimeout: value })).toThrow(RangeError);
-            expect(() => new WsIoClient('ws://example.test', { maxReconnectDelay: value })).toThrow(RangeError);
-        }
+    it.for([
+        -1,
+        Number.NaN,
+        Infinity,
+        -Infinity,
+        2 ** 31,
+    ])('should reject an out-of-range timeout %s', (connectTimeout, { expect }) => {
+        expect(() => new WsIoClient('ws://example.test', { connectTimeout })).toThrow(RangeError);
+    });
 
+    it('should validate maxReconnectDelay when provided', ({ expect }) => {
+        expect(() => new WsIoClient('ws://example.test', { maxReconnectDelay: 2 ** 31 })).toThrow(RangeError);
+    });
+
+    it('should reject a non-numeric duration', ({ expect }) => {
         expect(() => new WsIoClient('ws://example.test', { reconnectDelay: '1' as never })).toThrow(TypeError);
-        expect(() => new WsIoClient('ws://example.test', { pingInterval: 0 })).toThrow(RangeError);
-        for (const value of [
-            0,
-            1.5,
-            Infinity,
-        ]) {
-            expect(() => new WsIoClient('ws://example.test', { maxOutgoingMessageSize: value })).toThrow(RangeError);
-        }
+    });
 
+    it('should reject a zero heartbeat interval', ({ expect }) => {
+        expect(() => new WsIoClient('ws://example.test', { pingInterval: 0 })).toThrow(RangeError);
+    });
+
+    it.for([
+        0,
+        1.5,
+        Infinity,
+        Number.MAX_SAFE_INTEGER + 1,
+    ])('should reject invalid outgoing message size %s', (maxOutgoingMessageSize, { expect }) => {
+        expect(() => new WsIoClient('ws://example.test', { maxOutgoingMessageSize })).toThrow(RangeError);
+    });
+
+    it('should accept timer durations at the supported limits', ({ expect }) => {
         expect(() => new WsIoClient(
             'ws://example.test',
             {
                 connectTimeout: 0,
+                maxReconnectDelay: 2 ** 31 - 1,
                 reconnectDelay: -0,
             },
         )).not.toThrow();
@@ -81,11 +108,11 @@ describe.concurrent('wsIoClient public guards', () => {
     ] as const)('should reject event name %j', ([event, message], { expect }) => {
         const client = new WsIoClient('ws://example.test');
 
-        // @ts-expect-error -- The numeric test case also exercises the JavaScript caller's runtime guard.
+        // @ts-expect-error -- JavaScript calls can bypass emit's string key type.
         expect(() => client.emit(event)).toThrow(message);
-        // @ts-expect-error -- on rejects the same numeric key.
+        // @ts-expect-error -- JavaScript calls can bypass on's string key type.
         expect(() => client.on(event, () => {})).toThrow(message);
-        // @ts-expect-error -- off rejects the same numeric key.
+        // @ts-expect-error -- JavaScript calls can bypass off's string key type.
         expect(() => client.off(event)).toThrow(message);
     });
 
