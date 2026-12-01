@@ -33,11 +33,7 @@ export const WsIoPacket = Object.freeze({
         if (type === WsIoPacketType.Event && !key) throw new Error('Event packet missing key');
         if (data !== null && !ArrayBuffer.isView(data)) throw new Error(`Invalid packet data: ${describeValue(data)}`);
 
-        return {
-            data: data ?? undefined,
-            key: key ?? undefined,
-            type,
-        };
+        return newPacket(type, key ?? undefined, data ?? undefined);
     },
     newEvent(event: string, data?: WsIoPacketData): WsIoPacket {
         if (!event) throw new TypeError('Event key cannot be empty');
