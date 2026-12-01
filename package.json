@@ -2,14 +2,25 @@
   "name": "ws.io-client",
   "type": "module",
   "version": "1.0.0",
-  "description": "",
+  "description": "Event-based WebSocket client for ws.io-rs servers with automatic reconnection and buffered emits.",
   "author": "kiki-kanri",
   "license": "MIT",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/ws-io/ws.io-ts-client.git"
   },
-  "keywords": [],
+  "keywords": [
+    "cbor",
+    "client",
+    "messaging",
+    "msgpack",
+    "network",
+    "realtime",
+    "reconnect",
+    "websocket",
+    "ws",
+    "ws.io"
+  ],
   "sideEffects": false,
   "exports": {
     ".": "./dist/index.js",
