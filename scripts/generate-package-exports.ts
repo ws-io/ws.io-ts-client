@@ -7,7 +7,6 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import {
-    dirname,
     join,
     relative,
 } from 'node:path';
@@ -34,8 +33,8 @@ const probePackageName = 'package-exports-probe';
 const typesOnlyPathPattern = /(?:^|\/)types(?:\/|$)/;
 
 /**
- * TypeScript completes nested export paths segment by segment only through wildcards (microsoft/TypeScript#57313).
- * It may still suggest subpaths that Node.js blocks with a null target.
+ * First-level wildcards restore TypeScript completions for nested subpaths (microsoft/TypeScript#57313).
+ * TypeScript may still suggest subpaths blocked with `null`.
  */
 export const generatePackageExports: CustomExports = async (exports, { chunks }) => {
     const modules = new Set<string>();
@@ -50,36 +49,35 @@ export const generatePackageExports: CustomExports = async (exports, { chunks })
         }
     }
 
-    const modulesBySubpath = new Map<string, string>();
+    const entryModulesBySubpath = new Map<string, string>();
     for (const [key, value] of objectEntries(exports)) {
         if (key === './package.json') continue;
         const moduleName = typeof value === 'string' ? value.match(/^\.\/dist\/(.+)\.js$/)?.[1] : undefined;
         if (!moduleName) throw new Error(`Unsupported generated export "${key}": ${JSON.stringify(value)}`);
-        modulesBySubpath.set(key === '.' ? '' : key.slice(2), moduleName);
+        entryModulesBySubpath.set(key === '.' ? '' : key.slice(2), moduleName);
     }
 
     const wildcardDirectories = new Set<string>();
-    for (const subpath of modulesBySubpath.keys()) {
+    for (const subpath of entryModulesBySubpath.keys()) {
         const directory = getTopLevelDirectory(subpath);
         if (directory) wildcardDirectories.add(directory);
     }
 
     const generatedExports: Record<string, ExportTarget> = {};
     for (const directory of wildcardDirectories) generatedExports[`./${directory}/*`] = createExportTarget(`${directory}/*`);
-    for (const [subpath, moduleName] of modulesBySubpath) {
+    for (const [subpath, moduleName] of entryModulesBySubpath) {
         const directory = getTopLevelDirectory(subpath);
-        const coveredByWildcard = directory !== undefined
-          && wildcardDirectories.has(directory)
+        const coveredByWildcard = directory
           && subpath === moduleName
           && isTypesOnly(subpath) === isTypesOnly(`${directory}/*`);
 
         if (!coveredByWildcard) generatedExports[subpath ? `./${subpath}` : '.'] = createExportTarget(moduleName);
     }
 
-    const entrySubpaths = [...modulesBySubpath.keys()];
+    const entrySubpaths = [...entryModulesBySubpath.keys()];
     for (const moduleName of modules) {
         const directory = getTopLevelDirectory(moduleName);
-        if (directory === undefined || !wildcardDirectories.has(directory) || modulesBySubpath.has(moduleName)) continue;
+        if (directory === undefined || !wildcardDirectories.has(directory) || entryModulesBySubpath.has(moduleName)) continue;
         const segments = moduleName.split('/');
         let blockedKey = `./${moduleName}`;
         for (let index = 2; index < segments.length; index++) {
@@ -93,7 +91,7 @@ export const generatePackageExports: CustomExports = async (exports, { chunks })
         generatedExports[blockedKey] = null;
     }
 
-    // TypeScript picks the first matching key for auto-imports, so explicit entries must precede wildcards.
+    // TypeScript uses the first matching key for auto-imports, so explicit subpaths precede wildcards.
     const getKeyGroup = (key: string) => {
         if (generatedExports[key] === null) return 2;
         return key.includes('*') ? 1 : 0;
@@ -105,7 +103,7 @@ export const generatePackageExports: CustomExports = async (exports, { chunks })
         .forEach((key) => sortedExports[key] = generatedExports[key]!);
 
     if ('./package.json' in exports) sortedExports['./package.json'] = './package.json';
-    await verifyExports(sortedExports, modulesBySubpath, modules);
+    await verifyExports(sortedExports, entryModulesBySubpath, modules);
     return sortedExports;
 };
 
@@ -128,29 +126,15 @@ function isTypesOnly(moduleName: string) {
 
 async function verifyExports(
     exports: Record<string, ExportTarget>,
-    modulesBySubpath: Map<string, string>,
+    entryModulesBySubpath: Map<string, string>,
     modules: Set<string>,
 ) {
-    const subpaths = [
-        ...new Set([
-            ...modulesBySubpath.keys(),
-            ...modules,
-        ]),
-    ];
+    const subpaths = [...new Set(entryModulesBySubpath.keys()).union(modules)];
 
     const directory = await mkdtemp(join(tmpdir(), `${probePackageName}-`));
     try {
         const packageDirectory = join(directory, 'node_modules', probePackageName);
-        const files = [...modules].flatMap((moduleName) => [
-            `dist/${moduleName}.js`,
-            `dist/${moduleName}.d.ts`,
-        ]);
-
-        await Promise.all(files.map(async (file) => {
-            await mkdir(dirname(join(packageDirectory, file)), { recursive: true });
-            await writeFile(join(packageDirectory, file), '');
-        }));
-
+        await mkdir(packageDirectory, { recursive: true });
         await writeFile(
             join(packageDirectory, 'package.json'),
             JSON.stringify({
@@ -201,7 +185,7 @@ async function verifyExports(
         const runtimeResults = resolve([]);
         const typesResults = resolve(['types']);
         subpaths.forEach((subpath, index) => {
-            const moduleName = modulesBySubpath.get(subpath);
+            const moduleName = entryModulesBySubpath.get(subpath);
             const typesOnly = moduleName !== undefined && isTypesOnly(moduleName);
             const expectedRuntime = moduleName === undefined || typesOnly ? notExportedErrorCode : `dist/${moduleName}.js`;
             const expectedTypes = typesOnly ? `dist/${moduleName}.d.ts` : expectedRuntime;
