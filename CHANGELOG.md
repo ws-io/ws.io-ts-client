@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.0.1
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.0...v1.0.1)
+
+### 💅 Refactors
+
+- Tidy up `scripts/generate-package-exports.ts` ([81691a0](https://github.com/ws-io/ws.io-ts-client/commit/81691a0))
+- Simplify package export subpath handling ([3da4956](https://github.com/ws-io/ws.io-ts-client/commit/3da4956))
+
+### 🏡 Chore
+
+- **package:** Add description and keywords ([538c406](https://github.com/ws-io/ws.io-ts-client/commit/538c406))
+- Update vitest config ([b3dbdb3](https://github.com/ws-io/ws.io-ts-client/commit/b3dbdb3))
+- Remove eslint `--concurrency=auto` args ([ca971d9](https://github.com/ws-io/ws.io-ts-client/commit/ca971d9))
+- Upgrade deps ([1365413](https://github.com/ws-io/ws.io-ts-client/commit/1365413))
+- Update vscode settings ([aec3565](https://github.com/ws-io/ws.io-ts-client/commit/aec3565))
+- Update editorconfig ([0e1168c](https://github.com/ws-io/ws.io-ts-client/commit/0e1168c))
+- Update fam script ([205d65b](https://github.com/ws-io/ws.io-ts-client/commit/205d65b))
+- **scripts:** Unify the shell script header ([8d787db](https://github.com/ws-io/ws.io-ts-client/commit/8d787db))
+- **pnpm:** Disable workspace skills ([338b8c9](https://github.com/ws-io/ws.io-ts-client/commit/338b8c9))
+- Upgrade deps ([c67e83b](https://github.com/ws-io/ws.io-ts-client/commit/c67e83b))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v1.0.0
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v0.7.0...v1.0.0)
