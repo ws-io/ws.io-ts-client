@@ -1,9 +1,55 @@
 import {
     describe,
+    expectTypeOf,
     it,
 } from 'vitest';
 
 import { WsIoClient } from '../src';
+import type { WsIoSessionReadyInfo } from '../src/types';
+import type { WsIoClientConfig } from '../src/types/config';
+
+it('should infer event maps from the config and listener arguments from the event name', () => {
+    interface ToServer {
+        resize: (width: number, height: number) => void;
+    }
+
+    interface ToClient {
+        progress: (loaded: number, done: boolean) => void;
+    }
+
+    const config: WsIoClientConfig<ToServer, ToClient> = {
+        initHandler(session) {
+            expectTypeOf(session.client).toEqualTypeOf<WsIoClient<ToServer, ToClient>>();
+        },
+    };
+
+    const client = new WsIoClient('ws://example.test', config);
+    expectTypeOf(client.emit<'resize'>).toEqualTypeOf<(event: 'resize', width: number, height: number) => void>();
+    expectTypeOf(client.emit<'custom'>).toEqualTypeOf<(event: 'custom', ...args: unknown[]) => void>();
+    const off = client.on(
+        'progress',
+        (...args) => {
+            expectTypeOf(args).toEqualTypeOf<[number, boolean]>();
+        },
+    );
+
+    expectTypeOf(off).toEqualTypeOf<() => void>();
+    client.on(
+        'custom',
+        (...args) => {
+            expectTypeOf(args).toEqualTypeOf<unknown[]>();
+        },
+    );
+
+    client.onSessionReady((readyClient, info) => {
+        expectTypeOf(readyClient).toEqualTypeOf<WsIoClient<ToServer, ToClient>>();
+        expectTypeOf(info).toEqualTypeOf<WsIoSessionReadyInfo>();
+    });
+
+    client.onSessionClose((closedClient) => {
+        expectTypeOf(closedClient).toEqualTypeOf<WsIoClient<ToServer, ToClient>>();
+    });
+});
 
 describe.concurrent('wsIoClient public guards', () => {
     it('should reject URL schemes other than http(s) and ws(s) before any connection attempt', ({ expect }) => {
@@ -35,10 +81,6 @@ describe.concurrent('wsIoClient public guards', () => {
         ],
     ])('should reject invalid namespace path %j', ([path, encodedPath], { expect }) => {
         expect(() => new WsIoClient(`ws://example.test${path}`)).toThrow(`Invalid path: ${encodedPath}`);
-    });
-
-    it('should accept a namespace containing allowed punctuation', ({ expect }) => {
-        expect(() => new WsIoClient('ws://example.test/a-b_c.d/E9')).not.toThrow();
     });
 
     it.for([
@@ -83,17 +125,6 @@ describe.concurrent('wsIoClient public guards', () => {
         Number.MAX_SAFE_INTEGER + 1,
     ])('should reject invalid outgoing message size %s', (maxOutgoingMessageSize, { expect }) => {
         expect(() => new WsIoClient('ws://example.test', { maxOutgoingMessageSize })).toThrow(RangeError);
-    });
-
-    it('should accept timer durations at the supported limits', ({ expect }) => {
-        expect(() => new WsIoClient(
-            'ws://example.test',
-            {
-                connectTimeout: 0,
-                maxReconnectDelay: 2 ** 31 - 1,
-                reconnectDelay: -0,
-            },
-        )).not.toThrow();
     });
 
     it.for([

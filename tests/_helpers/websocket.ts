@@ -10,6 +10,8 @@ import type {
 } from '../../src/core/packet/codecs';
 import { wsIoPacketMsgpackCodec } from '../../src/core/packet/codecs/msgpack';
 
+const socketWaitOptions = { interval: 1 };
+
 export class FakeWebSocket {
     static readonly instances: FakeWebSocket[] = [];
 
@@ -67,11 +69,10 @@ export function decodeSentPackets(ws: FakeWebSocket, codec: WsIoPacketCodec) {
     return ws.sent.map((data) => codec.decode(data));
 }
 
-export async function waitFor(predicate: () => boolean) {
-    for (let index = 0; index < 50; index++) {
-        if (predicate()) return;
-        await new Promise<void>((resolve) => void setTimeout(resolve, 0));
-    }
+export async function waitForAssertion(assertion: () => void) {
+    await vi.waitFor(assertion, socketWaitOptions);
+}
 
-    throw new Error('Timed out waiting for condition');
+export async function waitForSentPacket(ws: FakeWebSocket, codec: WsIoPacketCodec, key: string) {
+    return await vi.waitUntil(() => decodeSentPackets(ws, codec).find((packet) => packet.key === key), socketWaitOptions);
 }

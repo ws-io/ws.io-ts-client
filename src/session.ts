@@ -40,8 +40,8 @@ export class WsIoClientSession<
     #phaseTimer?: ReturnType<typeof setTimeout>;
     #pingIntervalTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
-    #cancelEventDispatch?: () => void;
-    #resolveClose?: (event?: CloseEvent) => void;
+    #cancelEventDispatch: (() => void) | undefined;
+    #resolveClose: ((event?: CloseEvent) => void) | undefined;
     #status = SessionStatus.Created;
 
     readonly _waitForClose: Promise<CloseEvent | undefined>;
@@ -69,7 +69,7 @@ export class WsIoClientSession<
             this.#status = SessionStatus.AwaitingInit;
             this.#startHandshakeTimeout(this.#runtime._config.initPacketTimeout);
 
-            // The server treats any 1-byte binary frame as a heartbeat
+            // The server treats any one-byte binary message as a heartbeat.
             this.#pingIntervalTimer = setInterval(
                 () => {
                     try {
@@ -250,7 +250,7 @@ export class WsIoClientSession<
                 this.#runtime._config.onSessionCloseHandler?.(this),
             );
         } catch {
-            // Ignore cleanup hook failures so runtime shutdown/reconnect can make progress.
+            // A failed hook must not block shutdown or reconnection.
         }
 
         this.#status = SessionStatus.Closed;
@@ -296,7 +296,7 @@ async function settleEventHandler(invoke: (() => unknown) | undefined) {
 }
 
 function toWsIoWebSocketData(data: WsIoEncodedPacketData): WsIoWebSocketData {
-    // isView holds across realms, unlike instanceof ArrayBuffer
+    // ArrayBuffer.isView works across realms.
     if (!ArrayBuffer.isView(data)) return data;
     if (data.buffer instanceof ArrayBuffer) {
         return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);

@@ -1,3 +1,5 @@
+import { getEventListeners } from 'node:events';
+
 import {
     afterEach,
     beforeEach,
@@ -22,6 +24,15 @@ describe('waitWithTimeout', () => {
             expect(waitWithTimeout(10, new Promise(() => {}))).rejects.toThrow('Timed out after 10ms'),
             vi.advanceTimersByTimeAsync(10),
         ]);
+    });
+
+    it('should remove the abort listener and timeout when an operation resolves first', async ({ expect }) => {
+        const { signal } = new AbortController();
+        const result = waitWithTimeout(19, Promise.resolve(0), signal);
+        expect(getEventListeners(signal, 'abort')).toHaveLength(1);
+        await expect(result).resolves.toBe(0);
+        expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+        expect(vi.getTimerCount()).toBe(0);
     });
 
     it('should cancel the timeout when a rejected operation settles first', async ({ expect }) => {

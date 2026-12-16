@@ -38,18 +38,18 @@ export class WsIoClientRuntime<
     readonly #sendEventDataQueue = new AsyncQueue<WsIoEncodedPacketData>();
     #sessionCloseHandlers?: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>;
     #sessionReadyHandlers?: Map<number, SessionHandler<ToServerEvents, ToClientEvents>>;
-    #cancelController?: AbortController;
+    #cancelController: AbortController | undefined;
     #connectionLoopPromise?: Promise<void>;
     #nextEventHandlerId = 0;
     #nextSessionHandlerId = 0;
     #sendEventDataPromise?: Promise<void>;
-    #session?: WsIoClientSession<ToServerEvents, ToClientEvents>;
+    #session: undefined | WsIoClientSession<ToServerEvents, ToClientEvents>;
 
     readonly _client: WsIoClient<ToServerEvents, ToClientEvents>;
     readonly _config: Readonly<ResolvedWsIoClientConfig<ToServerEvents, ToClientEvents>>;
     readonly _eventHandlers = new Map<string, Map<number, EventHandler>>();
     _hasPriorReadySession = false;
-    _wakeSendEventDataPromise?: () => void;
+    _wakeSendEventDataPromise: (() => void) | undefined;
 
     constructor(
         client: WsIoClient<ToServerEvents, ToClientEvents>,
@@ -63,7 +63,7 @@ export class WsIoClientRuntime<
             initHandlerTimeout: 3 * 1000,
             initPacketTimeout: 5 * 1000,
             onSessionCloseHandlerTimeout: 2 * 1000,
-            // Matches the ws.io-rs server's default incoming message and frame limit
+            // Match the ws.io-rs default message and frame limit.
             maxOutgoingMessageSize: 4 * 1024 * 1024,
             packetCodec: wsIoPacketMsgpackCodec,
             pingInterval: 25 * 1000,
@@ -212,7 +212,7 @@ export class WsIoClientRuntime<
     }
 
     _invokeSessionReadyHandlers(session: WsIoClientSession<ToServerEvents, ToClientEvents>) {
-        // An immediate listener registered by the hook already runs during registration.
+        // Snapshot before the hook so it cannot trigger an immediate listener twice.
         const handlers = this.#sessionReadyHandlers;
         const handlerIds = handlers && [...handlers.keys()];
         invokeSessionCallback(
@@ -256,7 +256,7 @@ export class WsIoClientRuntime<
 
 function getReconnectDelay(base: number, max: number | undefined, failures: number) {
     if (max === undefined || max <= base) return base;
-    // Capping the exponent keeps a zero base from becoming 0 × Infinity = NaN after many failures
+    // Cap the exponent to avoid 0 × Infinity after repeated failures with zero delay.
     const upper = Math.min(base * 2 ** Math.min(Math.max(failures - 1, 0), 31), max);
     return base + Math.random() * (upper - base);
 }
@@ -294,7 +294,7 @@ function resolveWebSocketUrl(url: string | URL) {
     return resolved;
 }
 
-// setTimeout treats delays above this as 1ms
+// Signed 32-bit timer limit; larger delays fire almost immediately (1 ms in Node).
 const maxTimerDelay = 2 ** 31 - 1;
 
 const durationConfigKeys = [

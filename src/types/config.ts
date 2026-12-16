@@ -18,13 +18,13 @@ export interface WsIoClientConfig<
     initHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>, data?: unknown) => Promisable<unknown>;
     initHandlerTimeout?: number;
     initPacketTimeout?: number;
-    /** Maximum encoded event size in bytes. An oversized emit throws before queueing. */
+    /** Byte limit including the event key and envelope. Oversized emits throw before queueing. */
     maxOutgoingMessageSize?: number;
-    /** Set above reconnectDelay to enable jittered exponential backoff while attempts fail to reach ready. */
+    /** Set above reconnectDelay for jittered exponential backoff across consecutive attempts that fail to reach ready. */
     maxReconnectDelay?: number;
     /**
-     * To stop reconnecting after a session closes, await `disconnect()` from a `client.onSessionClose` listener.
-     * Awaiting or returning it here makes session cleanup wait for itself until `onSessionCloseHandlerTimeout` expires.
+     * To stop reconnecting after a session closes, await `disconnect()` in a `client.onSessionClose` listener.
+     * Awaiting or returning it here blocks cleanup until `onSessionCloseHandlerTimeout` expires.
      */
     onSessionCloseHandler?: (session: WsIoClientSession<ToServerEvents, ToClientEvents>) => Promisable<void>;
     onSessionCloseHandlerTimeout?: number;

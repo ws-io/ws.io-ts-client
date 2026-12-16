@@ -9,7 +9,7 @@ import {
 } from '../../../src/core/packet';
 
 describe.concurrent('wsIoPacket', () => {
-    it('should normalize nullable inner fields to absent public fields', ({ expect }) => {
+    it('should normalize null packet fields to explicit undefined values', ({ expect }) => {
         expect(WsIoPacket.fromInner([
             WsIoPacketType.Ready,
             null,

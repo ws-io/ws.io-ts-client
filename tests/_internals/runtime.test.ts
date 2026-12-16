@@ -19,7 +19,8 @@ import {
     completeHandshake,
     decodeSentPackets,
     FakeWebSocket,
-    waitFor,
+    waitForAssertion,
+    waitForSentPacket,
 } from '../_helpers/websocket';
 
 describe('wsIoClientRuntime', () => {
@@ -59,6 +60,10 @@ describe('wsIoClientRuntime', () => {
             'wss://example.test/ws.io?namespace=%2Fapp',
         ],
         [
+            'ws://example.test/a-b_c.d/E9?tag=a&namespace=old&tag=b&namespace=other',
+            'ws://example.test/ws.io?tag=a&namespace=%2Fa-b_c.d%2FE9&tag=b',
+        ],
+        [
             '/app',
             'wss://page.test:8443/ws.io?namespace=%2Fapp',
         ],
@@ -81,13 +86,13 @@ describe('wsIoClientRuntime', () => {
     ) => {
         vi.stubGlobal('location', new URL('https://page.test:8443/dir/page?query=1'));
         vi.stubGlobal('document', documentBase ? { baseURI: documentBase } : undefined);
-        const runtime = new WsIoClientRuntime({} as never, input);
+        const client = new WsIoClient(input);
 
-        await runtime._connect();
+        await client.connect();
         try {
             expect(FakeWebSocket.instances[0]!.url!.toString()).toBe(expected);
         } finally {
-            await runtime._disconnect();
+            await client.disconnect();
         }
     });
 
@@ -113,11 +118,8 @@ describe('wsIoClientRuntime', () => {
 
             const ws = FakeWebSocket.instances[0]!;
             await completeHandshake(ws);
-            const sentEvent = () => decodeSentPackets(ws, wsIoPacketMsgpackCodec)
-                .find((packet) => packet.key === 'queued-event');
+            const eventPacket = await waitForSentPacket(ws, wsIoPacketMsgpackCodec, 'queued-event');
 
-            await waitFor(() => sentEvent() !== undefined);
-            const eventPacket = sentEvent()!;
             expect(eventPacket.type).toBe(WsIoPacketType.Event);
             expect(wsIoPacketMsgpackCodec.decodeData(eventPacket.data!)).toStrictEqual(['payload']);
         } finally {
@@ -139,7 +141,7 @@ describe('wsIoClientRuntime', () => {
             client.emit('update', { name: undefined });
 
             const events = () => decodeSentPackets(ws, wsIoPacketMsgpackCodec).filter((packet) => packet.key === 'update');
-            await waitFor(() => events().length === 5);
+            await waitForAssertion(() => expect(events()).toHaveLength(5));
             const [
                 omitted,
                 explicitUndefined,
@@ -191,7 +193,7 @@ describe('wsIoClientRuntime', () => {
             await completeHandshake(FakeWebSocket.instances[0]!);
             expect(earlyListener).toHaveBeenCalledExactlyOnceWith(client);
             expect(removedListener).toHaveBeenCalledOnce();
-            await vi.waitFor(
+            await waitForAssertion(
                 () => expect(errorSpy).toHaveBeenCalledWith('ws.io client session ready listener failed', error),
             );
 
@@ -207,7 +209,7 @@ describe('wsIoClientRuntime', () => {
 
             removeListener();
             FakeWebSocket.instances[0]!.close();
-            await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             await completeHandshake(FakeWebSocket.instances[1]!);
 
             expect(failingListener).toHaveBeenCalledTimes(2);
@@ -252,7 +254,7 @@ describe('wsIoClientRuntime', () => {
 
             calls.length = 0;
             first.emitClose();
-            await waitFor(() => FakeWebSocket.instances.length === 2);
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             await completeHandshake(FakeWebSocket.instances[1]!);
             expect(calls).toEqual([
                 'hook',
@@ -280,9 +282,12 @@ describe('wsIoClientRuntime', () => {
         const readyInfos = () => listener.mock.calls.map(([, info]) => info);
         try {
             await client.connect();
+            expect(client.isSessionReady).toBe(false);
             await completeHandshake(FakeWebSocket.instances[0]!);
+            expect(client.isSessionReady).toBe(true);
             FakeWebSocket.instances[0]!.close();
-            await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            expect(client.isSessionReady).toBe(false);
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             await completeHandshake(FakeWebSocket.instances[1]!);
 
             const immediateListener = vi.fn((_client: unknown, _info: unknown) => {});
@@ -324,14 +329,14 @@ describe('wsIoClientRuntime', () => {
 
             await runtime._connect();
             FakeWebSocket.instances[0]!.close();
-            await vi.waitFor(() => expect(listener).toHaveBeenCalledExactlyOnceWith(client));
+            await waitForAssertion(() => expect(listener).toHaveBeenCalledExactlyOnceWith(client));
             expect(removedListener).toHaveBeenCalledOnce();
-            await vi.waitFor(
+            await waitForAssertion(
                 () => expect(errorSpy).toHaveBeenCalledWith('ws.io client session close listener failed', error),
             );
 
             removeListener();
-            await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             await runtime._disconnect();
 
             expect(failingListener).toHaveBeenCalledTimes(2);
@@ -381,14 +386,11 @@ describe('wsIoClientRuntime', () => {
 
             await ws.emitMessage(codec.encode({ type: WsIoPacketType.Ready }));
             await ws.emitMessage(codec.encode(WsIoPacket.newEvent('serverEvent', codec.encodeData(['server-payload']))));
-            await waitFor(() => eventHandler.mock.calls.length === 1);
-            expect(eventHandler).toHaveBeenCalledWith('server-payload');
+            await waitForAssertion(() => expect(eventHandler).toHaveBeenCalledExactlyOnceWith('server-payload'));
 
             runtime._emit('clientEvent', ['client-payload']);
-            const sentEvent = () => decodeSentPackets(ws, codec).find((packet) => packet.key === 'clientEvent');
-            await waitFor(() => sentEvent() !== undefined);
-
-            expect(codec.decodeData(sentEvent()!.data!)).toStrictEqual(['client-payload']);
+            const sentEvent = await waitForSentPacket(ws, codec, 'clientEvent');
+            expect(codec.decodeData(sentEvent.data!)).toStrictEqual(['client-payload']);
         } finally {
             await runtime._disconnect();
         }
@@ -430,8 +432,12 @@ describe('wsIoClientRuntime', () => {
                 ));
             }
 
-            await waitFor(() => [...handlers.values()].every((handler) => handler.mock.calls.length === 1));
-            for (const [event, handler] of handlers) expect(handler).toHaveBeenCalledExactlyOnceWith(event);
+            await waitForAssertion(
+                () => {
+                    for (const [event, handler] of handlers) expect(handler).toHaveBeenCalledExactlyOnceWith(event);
+                },
+            );
+
             expect(runtime._isSessionReady).toBe(true);
         } finally {
             await runtime._disconnect();
@@ -472,11 +478,12 @@ describe('wsIoClientRuntime', () => {
                 ));
             }
 
-            await waitFor(() => listener.mock.calls.length === 2);
-            expect(listener.mock.calls).toStrictEqual([
-                ['event'],
-                ['stale'],
-            ]);
+            await waitForAssertion(
+                () => expect(listener.mock.calls).toStrictEqual([
+                    ['event'],
+                    ['stale'],
+                ]),
+            );
 
             expect(removedByEvent).not.toHaveBeenCalled();
         } finally {
@@ -491,33 +498,86 @@ describe('wsIoClientRuntime', () => {
         try {
             const first = FakeWebSocket.instances[0]!;
             await completeHandshake(first);
-            let readyState = 2;
-            const readReadyState = vi.fn(() => readyState);
-            Object.defineProperty(
-                first,
-                'readyState',
-                {
-                    get: readReadyState,
-                    set(value: number) {
-                        readyState = value;
-                    },
-                },
-            );
-
+            first.readyState = 2;
             runtime._emit('event', ['kept']);
-            await vi.waitFor(() => expect(readReadyState).toHaveBeenCalled());
+            await vi.advanceTimersByTimeAsync(0);
+            expect(decodeSentPackets(first, wsIoPacketMsgpackCodec).some((packet) => packet.key === 'event')).toBe(false);
             first.close();
 
-            await vi.waitFor(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             const second = FakeWebSocket.instances[1]!;
             await completeHandshake(second);
-            await vi.waitFor(() => expect(decodeSentPackets(second, wsIoPacketMsgpackCodec)
-                .filter((packet) => packet.key === 'event')).toHaveLength(1));
-
-            expect(decodeSentPackets(first, wsIoPacketMsgpackCodec).some((packet) => packet.key === 'event')).toBe(false);
+            await waitForAssertion(
+                () => expect(decodeSentPackets(second, wsIoPacketMsgpackCodec)
+                    .filter((packet) => packet.key === 'event')
+                    .map((packet) => wsIoPacketMsgpackCodec.decodeData(packet.data!))).toStrictEqual([['kept']]),
+            );
         } finally {
             await runtime._disconnect();
         }
+    });
+
+    it('should close and retry at zero delay with the maximum allowed backoff limit', async ({ expect }) => {
+        vi.useFakeTimers();
+        const client = new WsIoClient(
+            'ws://example.test',
+            {
+                connectTimeout: 0,
+                maxReconnectDelay: 2 ** 31 - 1,
+                reconnectDelay: -0,
+            },
+        );
+
+        await client.connect();
+        try {
+            const first = FakeWebSocket.instances[0]!;
+            await vi.advanceTimersByTimeAsync(0);
+            expect(first.close).toHaveBeenCalledOnce();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(FakeWebSocket.instances).toHaveLength(2);
+        } finally {
+            await client.disconnect();
+        }
+    });
+
+    it('should fall back to the default timeout for an explicitly undefined config value', async ({ expect }) => {
+        vi.useFakeTimers();
+        // Callers without exactOptionalPropertyTypes can forward an unset option as undefined.
+        const client = new WsIoClient('ws://example.test', { connectTimeout: undefined as never });
+
+        await client.connect();
+        try {
+            const ws = FakeWebSocket.instances[0]!;
+            await vi.advanceTimersByTimeAsync(9999);
+            expect(ws.close).not.toHaveBeenCalled();
+            await vi.advanceTimersByTimeAsync(1);
+            expect(ws.close).toHaveBeenCalledOnce();
+        } finally {
+            await client.disconnect();
+        }
+    });
+
+    it('should retry a failed WebSocket construction and cancel the next retry on disconnect', async ({ expect }) => {
+        vi.useFakeTimers();
+        vi.stubGlobal('WebSocket', undefined);
+        const client = new WsIoClient('ws://example.test', { reconnectDelay: 17 });
+
+        await client.connect();
+        try {
+            vi.stubGlobal('WebSocket', FakeWebSocket);
+            await vi.advanceTimersByTimeAsync(16);
+            expect(FakeWebSocket.instances).toHaveLength(0);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(FakeWebSocket.instances).toHaveLength(1);
+            FakeWebSocket.instances[0]!.emitClose();
+            await vi.advanceTimersByTimeAsync(16);
+        } finally {
+            await client.disconnect();
+        }
+
+        expect(vi.getTimerCount()).toBe(0);
+        await vi.advanceTimersByTimeAsync(17);
+        expect(FakeWebSocket.instances).toHaveLength(1);
     });
 
     it.for([
@@ -550,6 +610,8 @@ describe('wsIoClientRuntime', () => {
             expect(ws.close).toHaveBeenCalledOnce();
 
             await vi.advanceTimersByTimeAsync(19);
+            if (phase === 'ready') await ws.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Ready }));
+            expect(ws.close).toHaveBeenCalledOnce();
             expect(onClose).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(1);
             expect(onClose).toHaveBeenCalledOnce();
@@ -569,7 +631,10 @@ describe('wsIoClientRuntime', () => {
         await runtime._connect();
 
         runtime._emit('event', ['pending']);
-        await expect(runtime._disconnect()).resolves.toBeUndefined();
+        await runtime._disconnect();
+        const ws = FakeWebSocket.instances[0]!;
+        expect(ws.close).toHaveBeenCalledOnce();
+        expect(ws.sent).toStrictEqual([]);
     });
 
     it('should open a single connection for concurrent connects and accept emits after reconnecting', async ({ expect }) => {
@@ -595,7 +660,9 @@ describe('wsIoClientRuntime', () => {
 
             const ws = FakeWebSocket.instances[1]!;
             await completeHandshake(ws);
-            await waitFor(() => decodeSentPackets(ws, wsIoPacketMsgpackCodec).some((packet) => packet.key === 'event'));
+            const sent = await waitForSentPacket(ws, wsIoPacketMsgpackCodec, 'event');
+
+            expect(sent.data).toBeUndefined();
         } finally {
             await runtime._disconnect();
         }
@@ -673,7 +740,7 @@ describe('wsIoClientRuntime', () => {
             const ws = FakeWebSocket.instances[0]!;
             await completeHandshake(ws);
             const sentEvents = () => decodeSentPackets(ws, codec).filter((packet) => packet.key === 'event');
-            await waitFor(() => sentEvents().length === 1);
+            await waitForAssertion(() => expect(sentEvents()).toHaveLength(1));
 
             expect(codec.decodeData(sentEvents()[0]!.data!)).toStrictEqual([payload]);
         } finally {

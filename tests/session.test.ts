@@ -25,6 +25,7 @@ import {
     completeHandshake,
     decodeSentPackets,
     FakeWebSocket,
+    waitForAssertion,
 } from './_helpers/websocket';
 
 function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
@@ -221,6 +222,37 @@ describe('wsIoClientSession', () => {
             await emitPacket(ws, emptyKeyPacket);
 
             expect(ws.close).toHaveBeenCalledOnce();
+        } finally {
+            await session._cleanup();
+        }
+    });
+
+    it('should ignore early events and distinguish a nil payload from one null argument after Ready', async ({ expect }) => {
+        const {
+            runtime,
+            session,
+            ws,
+        } = createSession();
+
+        const listener = vi.fn(() => {});
+        registerEventHandler(runtime, 'update', listener);
+        const update = async (value: unknown) => {
+            await emitPacket(ws, WsIoPacket.newEvent('update', wsIoPacketMsgpackCodec.encodeData(value)));
+        };
+
+        try {
+            await beginHandshake(ws);
+            await update(['early']);
+            await emitPacket(ws, { type: WsIoPacketType.Ready });
+            await update(null);
+            await update([null]);
+
+            await waitForAssertion(
+                () => expect(listener.mock.calls).toStrictEqual([
+                    [],
+                    [null],
+                ]),
+            );
         } finally {
             await session._cleanup();
         }

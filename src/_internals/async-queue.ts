@@ -1,7 +1,7 @@
 import type { Promisable } from 'type-fest';
 import Queue from 'yocto-queue';
 
-// Fixed-size chunks share queue nodes across buffered packets and bound the cost of growing an array.
+// Share queue nodes across packets while bounding array growth.
 const chunkSize = 128;
 
 export class AsyncQueue<T> {

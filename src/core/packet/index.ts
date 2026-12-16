@@ -4,8 +4,8 @@ export type InnerPacket = [WsIoPacketType, null | string, null | WsIoPacketData]
 export type WsIoPacketData = ArrayBufferView;
 
 export interface WsIoPacket {
-    data?: WsIoPacketData;
-    key?: string;
+    data?: undefined | WsIoPacketData;
+    key?: string | undefined;
     type: WsIoPacketType;
 }
 
