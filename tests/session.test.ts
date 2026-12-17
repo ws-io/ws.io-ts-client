@@ -303,6 +303,7 @@ describe('wsIoClientSession', () => {
 
         registerEventHandler(runtime, 'event', handler);
         registerEventHandler(runtime, 'later', receivedLater.resolve);
+        const debugSpy = vi.spyOn(console, 'debug').mockImplementation(() => {});
 
         try {
             await completeHandshake(ws);
@@ -311,8 +312,10 @@ describe('wsIoClientSession', () => {
             await receivedLater.promise;
 
             expect(handler).toHaveBeenCalledExactlyOnceWith('payload');
+            expect(debugSpy).toHaveBeenCalledExactlyOnceWith('ws.io client event handler failed', 'event', error);
             expect(ws.close).not.toHaveBeenCalled();
         } finally {
+            debugSpy.mockRestore();
             await session._cleanup();
         }
     });

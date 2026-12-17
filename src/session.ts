@@ -107,10 +107,13 @@ export class WsIoClientSession<
         const args = data as never[];
         const pending: Array<Promise<void>> = [];
         for (const handler of handlers.values()) {
-            pending.push(settleEventHandler(() => {
-                if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
-                return handler(...args);
-            }));
+            pending.push(settleEventHandler(
+                packet.key,
+                () => {
+                    if (this.#eventDispatchAbortController.signal.aborted || !this.isReady) return;
+                    return handler(...args);
+                },
+            ));
         }
 
         await this.#waitForEventHandlers(Promise.all(pending));
@@ -288,14 +291,16 @@ export class WsIoClientSession<
     }
 }
 
-async function settleEventHandler(invoke: (() => unknown) | undefined) {
+async function settleEventHandler(event: string, invoke: (() => unknown) | undefined) {
     try {
         const task = Promise.resolve().then(invoke);
         // Release the session and arguments even if the listener never settles.
         invoke = undefined;
         await task;
-    } catch {
+    } catch (error) {
         // Let other listeners and later packets continue after a listener fails.
+        // eslint-disable-next-line no-console -- Debug level matches ws.io-rs, which logs listener failures at debug.
+        console.debug('ws.io client event handler failed', event, error);
     }
 }
 
