@@ -106,6 +106,27 @@ describe('wsIoClientSession', () => {
         }
     });
 
+    it('should answer an Init with an undecodable payload when no init handler reads it', async ({ expect }) => {
+        const { session, ws } = createSession();
+
+        try {
+            ws.emitOpen();
+            // A two-element array header without elements fails to decode.
+            await emitPacket(ws, WsIoPacket.newInit(Uint8Array.of(0x92)));
+
+            expect(ws.close).not.toHaveBeenCalled();
+            expect(decodeSentPackets(ws, wsIoPacketMsgpackCodec)).toStrictEqual([
+                {
+                    data: undefined,
+                    key: undefined,
+                    type: WsIoPacketType.Init,
+                },
+            ]);
+        } finally {
+            await session._cleanup();
+        }
+    });
+
     it('should complete the init handshake and wake the send loop when ready', async ({ expect }) => {
         const initHandler = vi.fn(() => ['client-init']);
         const {

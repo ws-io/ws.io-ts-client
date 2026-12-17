@@ -151,27 +151,26 @@ export class WsIoClientSession<
 
         clearTimeout(this.#phaseTimer);
 
-        const decodedPacketData = packetData
-            ? this.#runtime._config.packetCodec.decodeData(packetData)
-            : undefined;
-
+        const config = this.#runtime._config;
+        const { packetCodec } = config;
         const responseData = await waitWithTimeout(
-            this.#runtime._config.initHandlerTimeout,
-            this.#runtime._config.initHandler?.(this, decodedPacketData),
+            config.initHandlerTimeout,
+            // Optional call skips decoding, so a payload nobody reads cannot fail the handshake.
+            config.initHandler?.(this, packetData && packetCodec.decodeData(packetData)),
             this.#eventDispatchAbortController.signal,
         );
 
         if (this.#eventDispatchAbortController.signal.aborted) return;
 
         const encodedResponseData = responseData !== undefined
-            ? this.#runtime._config.packetCodec.encodeData(responseData)
+            ? packetCodec.encodeData(responseData)
             : undefined;
 
         this.#transition(SessionStatus.Initiating, SessionStatus.AwaitingReady);
 
-        this.#startHandshakeTimeout(this.#runtime._config.readyPacketTimeout);
+        this.#startHandshakeTimeout(config.readyPacketTimeout);
         const packet = WsIoPacket.newInit(encodedResponseData);
-        this.#ws.send(toWsIoWebSocketData(this.#runtime._config.packetCodec.encode(packet)));
+        this.#ws.send(toWsIoWebSocketData(packetCodec.encode(packet)));
     }
 
     #handleReadyPacket() {
