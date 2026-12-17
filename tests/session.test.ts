@@ -44,7 +44,7 @@ function createRuntime(config: Partial<ResolvedWsIoClientConfig> = {}) {
             requestPath: '/ws.io',
             ...config,
         },
-        _disconnect: vi.fn(async () => {}),
+        _disconnectCurrentRun: vi.fn(async () => {}),
         _eventHandlers: new Map(),
         _invokeSessionCloseHandlers: vi.fn(() => {}),
         _invokeSessionReadyHandlers: vi.fn(() => {}),
@@ -420,7 +420,7 @@ describe('wsIoClientSession', () => {
         expect(session.isReady).toBe(false);
         await session._cleanup();
         expect(handler).not.toHaveBeenCalled();
-        expect(runtime._disconnect).toHaveBeenCalledTimes(kind === 'disconnect' ? 1 : 0);
+        expect(runtime._disconnectCurrentRun).toHaveBeenCalledTimes(kind === 'disconnect' ? 1 : 0);
     });
 
     it('should invoke session close listeners even when the close handler fails', async ({ expect }) => {

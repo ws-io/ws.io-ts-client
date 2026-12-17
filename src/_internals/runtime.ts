@@ -121,6 +121,19 @@ export class WsIoClientRuntime<
         return session._reachedReady;
     }
 
+    async #stopRun(controller: AbortController | undefined) {
+        if (!controller || controller !== this.#cancelController) return;
+        this.#cancelController = undefined;
+        controller.abort();
+        this.#session?._close();
+
+        this.#sendEventDataQueue.closeAndClear();
+        this._wakeSendEventDataPromise?.();
+        await this.#sendEventDataPromise;
+
+        await this.#connectionLoopPromise;
+    }
+
     get _isSessionReady() {
         return this.#session?.isReady ?? false;
     }
@@ -179,19 +192,13 @@ export class WsIoClientRuntime<
     }
 
     async _disconnect() {
-        await this.#operateLock.withLock(async () => {
-            if (!this.#cancelController) return;
-            const controller = this.#cancelController;
-            this.#cancelController = undefined;
-            controller.abort();
-            this.#session?._close();
+        await this.#operateLock.withLock(async () => await this.#stopRun(this.#cancelController));
+    }
 
-            this.#sendEventDataQueue.closeAndClear();
-            this._wakeSendEventDataPromise?.();
-            await this.#sendEventDataPromise;
-
-            await this.#connectionLoopPromise;
-        });
+    // Captures the run at call time so a request queued behind disconnect() and connect() cannot stop the new run.
+    async _disconnectCurrentRun() {
+        const controller = this.#cancelController;
+        await this.#operateLock.withLock(async () => await this.#stopRun(controller));
     }
 
     _emit(event: string, params?: unknown[]) {

@@ -626,6 +626,35 @@ describe('wsIoClientRuntime', () => {
         }
     });
 
+    it('should not let a server Disconnect queued behind a restart stop the new run', async ({ expect }) => {
+        const client = new WsIoClient('ws://example.test/app');
+        await client.connect();
+        try {
+            const first = FakeWebSocket.instances[0]!;
+            await completeHandshake(first);
+            first.autoClose = false;
+            const restarted = Promise.all([
+                client.disconnect(),
+                client.connect(),
+            ]);
+
+            await first.emitMessage(wsIoPacketMsgpackCodec.encode({ type: WsIoPacketType.Disconnect }));
+            first.emitClose();
+            await restarted;
+            // Queued behind the Disconnect request, so it runs only after that request finishes.
+            await client.connect();
+
+            expect(FakeWebSocket.instances).toHaveLength(2);
+            const second = FakeWebSocket.instances[1]!;
+            expect(second.close).not.toHaveBeenCalled();
+            await completeHandshake(second);
+            client.emit('after-restart');
+            await waitForSentPacket(second, wsIoPacketMsgpackCodec, 'after-restart');
+        } finally {
+            await client.disconnect();
+        }
+    });
+
     it('should finish disconnect when called in the same tick as an emit before the session is ready', async ({ expect }) => {
         const runtime = new WsIoClientRuntime({} as never, 'ws://example.test/app');
         await runtime._connect();

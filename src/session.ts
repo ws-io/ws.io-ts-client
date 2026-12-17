@@ -133,7 +133,7 @@ export class WsIoClientSession<
         switch (packet.type) {
             case WsIoPacketType.Disconnect:
                 this._close();
-                this.#runtime._disconnect().catch((error: unknown) => console.error('ws.io client disconnect failed', error));
+                this.#runtime._disconnectCurrentRun().catch((error: unknown) => console.error('ws.io client disconnect failed', error));
                 return;
             case WsIoPacketType.Event:
                 if (!this.isReady) return;
