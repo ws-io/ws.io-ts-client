@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.0.2
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.1...v1.0.2)
+
+### 🩹 Fixes
+
+- **generate-package-exports:** Verify exports when TMPDIR is a symlink ([b796967](https://github.com/ws-io/ws.io-ts-client/commit/b796967))
+- **upgrade-dependencies:** Match the -c flag with " $* " ([99deb48](https://github.com/ws-io/ws.io-ts-client/commit/99deb48))
+- **runtime:** Stop only the run a server Disconnect arrived on ([828bbf1](https://github.com/ws-io/ws.io-ts-client/commit/828bbf1))
+- **session:** Decode the Init payload only when an init handler reads it ([855a5e4](https://github.com/ws-io/ws.io-ts-client/commit/855a5e4))
+- **session:** Run session close hooks only for sessions whose WebSocket opened ([5ce3237](https://github.com/ws-io/ws.io-ts-client/commit/5ce3237))
+- **session:** Log event handler failures at debug level like ws.io-rs ([bbab707](https://github.com/ws-io/ws.io-ts-client/commit/bbab707))
+
+### 📖 Documentation
+
+- **readme:** Trim to install, peers and a minimal usage example ([616d213](https://github.com/ws-io/ws.io-ts-client/commit/616d213))
+
+### 📦 Build
+
+- **tsdown:** Use a glob entry so every src file becomes a subpath export ([49bedc5](https://github.com/ws-io/ws.io-ts-client/commit/49bedc5))
+
+### 🏡 Chore
+
+- Upgrade deps ([029dc79](https://github.com/ws-io/ws.io-ts-client/commit/029dc79))
+- Upgrade deps ([e30e3b7](https://github.com/ws-io/ws.io-ts-client/commit/e30e3b7))
+- Upgrade deps ([755f6ab](https://github.com/ws-io/ws.io-ts-client/commit/755f6ab))
+- **package:** Prefill author ([3cf91e7](https://github.com/ws-io/ws.io-ts-client/commit/3cf91e7))
+- Upgrade deps ([660a3a9](https://github.com/ws-io/ws.io-ts-client/commit/660a3a9))
+- Upgrade deps ([61353c2](https://github.com/ws-io/ws.io-ts-client/commit/61353c2))
+
+### ✅ Tests
+
+- Strengthen tests and tighten docs ([1d6d3ab](https://github.com/ws-io/ws.io-ts-client/commit/1d6d3ab))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v1.0.1
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.0...v1.0.1)

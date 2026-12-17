@@ -1,7 +1,7 @@
 {
   "name": "ws.io-client",
   "type": "module",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Event-based WebSocket client for ws.io-rs servers with automatic reconnection and buffered emits.",
   "author": "kiki-kanri",
   "license": "MIT",
