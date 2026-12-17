@@ -23,6 +23,7 @@ export interface WsIoClientConfig<
     /** Set above reconnectDelay for jittered exponential backoff across consecutive attempts that fail to reach ready. */
     maxReconnectDelay?: number;
     /**
+     * Runs only for sessions whose WebSocket opened; failed connection attempts do not invoke it.
      * To stop reconnecting after a session closes, await `disconnect()` in a `client.onSessionClose` listener.
      * Awaiting or returning it here blocks cleanup until `onSessionCloseHandlerTimeout` expires.
      */

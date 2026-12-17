@@ -38,6 +38,7 @@ export class WsIoClientSession<
     readonly #runtime: WsIoClientRuntime<ToServerEvents, ToClientEvents>;
     readonly #ws: WebSocket;
     #phaseTimer?: ReturnType<typeof setTimeout>;
+    #opened = false;
     #pingIntervalTimer?: ReturnType<typeof setTimeout>;
     #reachedReady = false;
     #cancelEventDispatch: (() => void) | undefined;
@@ -66,6 +67,7 @@ export class WsIoClientSession<
                 return;
             }
 
+            this.#opened = true;
             this.#status = SessionStatus.AwaitingInit;
             this.#startHandshakeTimeout(this.#runtime._config.initPacketTimeout);
 
@@ -243,17 +245,20 @@ export class WsIoClientSession<
         this.#finishClose();
         await this.#eventDispatchPromise;
 
-        try {
-            await waitWithTimeout(
-                this.#runtime._config.onSessionCloseHandlerTimeout,
-                this.#runtime._config.onSessionCloseHandler?.(this),
-            );
-        } catch {
-            // A failed hook must not block shutdown or reconnection.
+        // Like ws.io-rs, a session only exists once the WebSocket opened, so failed connection attempts raise no close hooks.
+        if (this.#opened) {
+            try {
+                await waitWithTimeout(
+                    this.#runtime._config.onSessionCloseHandlerTimeout,
+                    this.#runtime._config.onSessionCloseHandler?.(this),
+                );
+            } catch {
+                // A failed hook must not block shutdown or reconnection.
+            }
         }
 
         this.#status = SessionStatus.Closed;
-        this.#runtime._invokeSessionCloseHandlers();
+        if (this.#opened) this.#runtime._invokeSessionCloseHandlers();
     }
 
     _close() {

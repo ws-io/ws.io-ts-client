@@ -328,6 +328,7 @@ describe('wsIoClientRuntime', () => {
             const removeListener = runtime._onSessionClose(removedListener);
 
             await runtime._connect();
+            FakeWebSocket.instances[0]!.emitOpen();
             FakeWebSocket.instances[0]!.close();
             await waitForAssertion(() => expect(listener).toHaveBeenCalledExactlyOnceWith(client));
             expect(removedListener).toHaveBeenCalledOnce();
@@ -337,6 +338,7 @@ describe('wsIoClientRuntime', () => {
 
             removeListener();
             await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            FakeWebSocket.instances[1]!.emitOpen();
             await runtime._disconnect();
 
             expect(failingListener).toHaveBeenCalledTimes(2);
@@ -580,6 +582,38 @@ describe('wsIoClientRuntime', () => {
         expect(FakeWebSocket.instances).toHaveLength(1);
     });
 
+    it('should not run session close hooks for failed connection attempts', async ({ expect }) => {
+        const onSessionCloseHandler = vi.fn(() => {});
+        const client = {} as never;
+        const runtime = new WsIoClientRuntime(
+            client,
+            'ws://example.test/app',
+            {
+                onSessionCloseHandler,
+                reconnectDelay: 0,
+            },
+        );
+
+        const listener = vi.fn(() => {});
+        runtime._onSessionClose(listener);
+        try {
+            await runtime._connect();
+            FakeWebSocket.instances[0]!.emitClose();
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
+            FakeWebSocket.instances[1]!.emitClose();
+            await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(3));
+            expect(onSessionCloseHandler).not.toHaveBeenCalled();
+            expect(listener).not.toHaveBeenCalled();
+
+            FakeWebSocket.instances[2]!.emitOpen();
+            FakeWebSocket.instances[2]!.emitClose();
+            await waitForAssertion(() => expect(listener).toHaveBeenCalledExactlyOnceWith(client));
+            expect(onSessionCloseHandler).toHaveBeenCalledOnce();
+        } finally {
+            await runtime._disconnect();
+        }
+    });
+
     it.for([
         'open',
         'init',
@@ -614,12 +648,14 @@ describe('wsIoClientRuntime', () => {
             expect(ws.close).toHaveBeenCalledOnce();
             expect(onClose).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(1);
-            expect(onClose).toHaveBeenCalledOnce();
+            // A timeout before the socket opened is a failed attempt, not a closed session.
+            const expectedCloseCalls = phase === 'open' ? 0 : 1;
+            expect(onClose).toHaveBeenCalledTimes(expectedCloseCalls);
             await vi.advanceTimersByTimeAsync(5);
             expect(FakeWebSocket.instances).toHaveLength(2);
 
             ws.emitClose();
-            expect(onClose).toHaveBeenCalledOnce();
+            expect(onClose).toHaveBeenCalledTimes(expectedCloseCalls);
         } finally {
             ws.emitClose();
             await client.disconnect();

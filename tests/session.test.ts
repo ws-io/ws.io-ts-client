@@ -449,10 +449,40 @@ describe('wsIoClientSession', () => {
             throw new Error('close hook failed');
         };
 
+        const {
+            runtime,
+            session,
+            ws,
+        } = createSession({ onSessionCloseHandler });
+
+        ws.emitOpen();
+        session._close();
+        await session._cleanup();
+        expect(runtime._invokeSessionCloseHandlers).toHaveBeenCalledOnce();
+    });
+
+    it('should not run close hooks when the websocket never opened', async ({ expect }) => {
+        const onSessionCloseHandler = vi.fn(() => {});
         const { runtime, session } = createSession({ onSessionCloseHandler });
 
         session._close();
         await session._cleanup();
+        expect(onSessionCloseHandler).not.toHaveBeenCalled();
+        expect(runtime._invokeSessionCloseHandlers).not.toHaveBeenCalled();
+    });
+
+    it('should run the close handler once for an opened session', async ({ expect }) => {
+        const onSessionCloseHandler = vi.fn(() => {});
+        const {
+            runtime,
+            session,
+            ws,
+        } = createSession({ onSessionCloseHandler });
+
+        ws.emitOpen();
+        session._close();
+        await session._cleanup();
+        expect(onSessionCloseHandler).toHaveBeenCalledExactlyOnceWith(session);
         expect(runtime._invokeSessionCloseHandlers).toHaveBeenCalledOnce();
     });
 
