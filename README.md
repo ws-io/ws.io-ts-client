@@ -16,11 +16,22 @@ Event-based WebSocket client for [ws.io-rs](https://github.com/ws-io/ws.io-rs) s
 pnpm add ws.io-client
 ```
 
+<!-- Drop this section if the package has no optional peer dependencies. -->
 ## Optional Peer Dependencies
 
 | Package | Enables |
 | --- | --- |
-| `cbor-x` | CBOR codec from `ws.io-client/core/packet/codecs/cbor` (MessagePack is the default) |
+| `cbor-x` | CBOR codec from `ws.io-client/core/packet/codecs/cbor` |
+
+## Usage
+
+```ts
+import { WsIoClient } from 'ws.io-client';
+
+// The URL path selects the server namespace; the HTTP request path comes from the `requestPath` config.
+const client = new WsIoClient('wss://example.com/chat');
+await client.connect();
+```
 
 ## Links
 
