@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.1.0
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.2...v1.1.0)
+
+### 🚀 Enhancements
+
+- **session:** Add unqueued session emit ([f0a060a](https://github.com/ws-io/ws.io-ts-client/commit/f0a060a))
+
+### 🏡 Chore
+
+- Upgrade deps ([591f46f](https://github.com/ws-io/ws.io-ts-client/commit/591f46f))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v1.0.2
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.1...v1.0.2)
