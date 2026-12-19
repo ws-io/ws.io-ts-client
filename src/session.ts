@@ -1,4 +1,6 @@
 import { AsyncQueue } from './_internals/async-queue';
+import { assertEventKey } from './_internals/event';
+import type { EventKey } from './_internals/event';
 import { assertEncodedPacketData } from './_internals/packet-data';
 import type { WsIoClientRuntime } from './_internals/runtime';
 import { waitWithTimeout } from './_internals/timing';
@@ -284,6 +286,20 @@ export class WsIoClientSession<
 
     get client() {
         return this.#runtime._client;
+    }
+
+    /**
+     * Sends the event on this connection only. It may overtake events buffered by `WsIoClient.emit`.
+     * A reconnect never replays it.
+     *
+     * @throws When the session is not ready or the packet exceeds `maxOutgoingMessageSize`.
+     */
+    emit<E extends EventKey<ToServerEvents>>(
+        event: E,
+        ...params: E extends keyof ToServerEvents ? Parameters<ToServerEvents[E]> : unknown[]
+    ) {
+        assertEventKey(event);
+        this._emitEventData(this.#runtime._encodeEvent(event, params));
     }
 
     get isReady() {

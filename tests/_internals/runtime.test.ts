@@ -14,6 +14,7 @@ import {
 } from '../../src/core/packet';
 import { wsIoPacketCborCodec } from '../../src/core/packet/codecs/cbor';
 import { wsIoPacketMsgpackCodec } from '../../src/core/packet/codecs/msgpack';
+import type { WsIoClientSession } from '../../src/session';
 import {
     beginHandshake,
     completeHandshake,
@@ -124,6 +125,47 @@ describe('wsIoClientRuntime', () => {
             expect(wsIoPacketMsgpackCodec.decodeData(eventPacket.data!)).toStrictEqual(['payload']);
         } finally {
             await runtime._disconnect();
+        }
+    });
+
+    it('should send session emits only while that session is ready', async ({ expect }) => {
+        let initEmitError: unknown;
+        let readySession: undefined | WsIoClientSession;
+        const client = new WsIoClient(
+            'ws://example.test/app',
+            {
+                initHandler: (session) => {
+                    try {
+                        session.emit('early');
+                    } catch (error) {
+                        initEmitError = error;
+                    }
+                },
+                onSessionReadyHandler: (session) => {
+                    readySession = session;
+                },
+            },
+        );
+
+        await client.connect();
+        try {
+            const ws = FakeWebSocket.instances[0]!;
+            await completeHandshake(ws);
+            expect(initEmitError).toStrictEqual(new Error('Cannot emit event data in invalid status: Initiating'));
+
+            readySession!.emit('direct', 'payload', 2);
+            const sent = decodeSentPackets(ws, wsIoPacketMsgpackCodec).at(-1)!;
+            expect(sent.key).toBe('direct');
+            expect(wsIoPacketMsgpackCodec.decodeData(sent.data!)).toStrictEqual([
+                'payload',
+                2,
+            ]);
+
+            ws.emitClose();
+            expect(() => readySession!.emit('late')).toThrow('Cannot emit event data in invalid status: Closing');
+            expect(() => readySession!.emit('')).toThrow('Event key cannot be empty');
+        } finally {
+            await client.disconnect();
         }
     });
 

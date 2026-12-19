@@ -1,5 +1,7 @@
 import type { Promisable } from 'type-fest';
 
+import { assertEventKey } from './_internals/event';
+import type { EventKey } from './_internals/event';
 import { WsIoClientRuntime } from './_internals/runtime';
 import type { SessionHandler } from './_internals/runtime';
 import { invokeAndWait } from './_internals/timing';
@@ -9,8 +11,6 @@ import type {
     WsIoSessionReadyInfo,
 } from './types';
 import type { WsIoClientConfig } from './types/config';
-
-type EventKey<T> = Extract<keyof T, string> | (string & {});
 
 export class WsIoClient<
     ToServerEvents extends EventsMap<ToServerEvents> = DefaultEventsMap,
@@ -39,7 +39,7 @@ export class WsIoClient<
         ...params: E extends keyof ToServerEvents ? Parameters<ToServerEvents[E]> : unknown[]
     ) {
         assertEventKey(event);
-        this.#runtime._emit(event, params.length ? params : undefined);
+        this.#runtime._emit(event, params);
     }
 
     on<E extends EventKey<ToClientEvents>>(
@@ -69,9 +69,4 @@ export class WsIoClient<
             options?.immediate,
         );
     }
-}
-
-function assertEventKey(event: unknown): asserts event is string {
-    if (typeof event !== 'string') throw new TypeError('Event must be a string');
-    if (!event) throw new TypeError('Event key cannot be empty');
 }

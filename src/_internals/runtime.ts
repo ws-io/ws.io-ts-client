@@ -203,15 +203,19 @@ export class WsIoClientRuntime<
 
     _emit(event: string, params?: unknown[]) {
         if (!this.#cancelController) throw new Error('Cannot emit while the client is not connected');
+        this.#sendEventDataQueue.send(this._encodeEvent(event, params));
+    }
+
+    _encodeEvent(event: string, params?: unknown[]) {
         const { packetCodec } = this._config;
-        const data = packetCodec.encode(WsIoPacket.newEvent(event, params ? packetCodec.encodeData(params) : undefined));
+        const data = packetCodec.encode(WsIoPacket.newEvent(event, params?.length ? packetCodec.encodeData(params) : undefined));
         if (data.byteLength > this._config.maxOutgoingMessageSize) {
             throw new RangeError(
                 `Packet size ${data.byteLength} exceeds maxOutgoingMessageSize ${this._config.maxOutgoingMessageSize}`,
             );
         }
 
-        this.#sendEventDataQueue.send(data);
+        return data;
     }
 
     _invokeSessionCloseHandlers() {
