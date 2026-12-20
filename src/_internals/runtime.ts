@@ -138,6 +138,10 @@ export class WsIoClientRuntime<
         return this.#session?.isReady ?? false;
     }
 
+    get _readySession() {
+        return this.#session?.isReady ? this.#session : undefined;
+    }
+
     async _connect() {
         await this.#operateLock.withLock(() => {
             if (this.#cancelController) return;

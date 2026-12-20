@@ -325,12 +325,18 @@ describe('wsIoClientRuntime', () => {
         try {
             await client.connect();
             expect(client.isSessionReady).toBe(false);
+            expect(client.session).toBeUndefined();
             await completeHandshake(FakeWebSocket.instances[0]!);
             expect(client.isSessionReady).toBe(true);
+            const firstSession = client.session;
+            expect(firstSession?.isReady).toBe(true);
             FakeWebSocket.instances[0]!.close();
             expect(client.isSessionReady).toBe(false);
+            expect(client.session).toBeUndefined();
             await waitForAssertion(() => expect(FakeWebSocket.instances).toHaveLength(2));
             await completeHandshake(FakeWebSocket.instances[1]!);
+            expect(client.session?.isReady).toBe(true);
+            expect(client.session).not.toBe(firstSession);
 
             const immediateListener = vi.fn((_client: unknown, _info: unknown) => {});
             client.onSessionReady(immediateListener, { immediate: true });

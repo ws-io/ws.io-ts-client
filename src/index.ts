@@ -26,6 +26,11 @@ export class WsIoClient<
         return this.#runtime._isSessionReady;
     }
 
+    /** The ready session, if any. It may close at any time, after which its `emit` throws. */
+    get session() {
+        return this.#runtime._readySession;
+    }
+
     async connect() {
         return await this.#runtime._connect();
     }
