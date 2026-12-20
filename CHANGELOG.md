@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.2.0
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.1.0...v1.2.0)
+
+### 🚀 Enhancements
+
+- **client:** Expose the ready session ([6340fcc](https://github.com/ws-io/ws.io-ts-client/commit/6340fcc))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v1.1.0
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.0.2...v1.1.0)
