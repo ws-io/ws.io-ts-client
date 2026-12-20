@@ -91,8 +91,8 @@
     "eslint": "^10.17.0",
     "knip": "^6.56.2",
     "publint": "^0.3.25",
-    "ts-extras": "^3.0.1",
-    "tsdown": "^0.23.10",
+    "ts-extras": "^3.0.2",
+    "tsdown": "^0.23.11",
     "typescript": "^6.0.3",
     "unplugin-unused": "^0.6.0",
     "vitest": "^5.1.2"
