@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.2.1
+
+[compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.2.0...v1.2.1)
+
+### 🏡 Chore
+
+- Upgrade deps ([5e31ae9](https://github.com/ws-io/ws.io-ts-client/commit/5e31ae9))
+- Upgrade deps ([cff18b5](https://github.com/ws-io/ws.io-ts-client/commit/cff18b5))
+
+### ❤️ Contributors
+
+- Kiki-kanri
+
 ## v1.2.0
 
 [compare changes](https://github.com/ws-io/ws.io-ts-client/compare/v1.1.0...v1.2.0)
